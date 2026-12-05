@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  chordsIntroducedBy,
   chordsOf,
   effectiveBinding,
+  findChordConflicts,
   getDisplayState,
   hasUserOverride,
   isNoneValue,
   normalizeBinding,
+  sharedChordsByDefault,
   toPersistedValue,
   uniqueChords,
 } from "./openCodeKeymapState";
@@ -76,5 +79,93 @@ describe("toPersistedValue", () => {
 
   it("uniqueChords drops duplicates", () => {
     expect(uniqueChords(["a", "A", "b"])).toEqual(["a", "b"]);
+  });
+});
+
+describe("sharedChordsByDefault", () => {
+  it("collects chords assigned to more than one command by default", () => {
+    const shared = sharedChordsByDefault([
+      { def: "return" },
+      { def: "return,ctrl+return" },
+      { def: "ctrl+l" },
+    ]);
+    expect(shared).toEqual(new Set(["return"]));
+  });
+
+  it("counts a chord once per command even if it repeats in its list", () => {
+    expect(sharedChordsByDefault([{ def: "a,a" }, { def: "b" }])).toEqual(
+      new Set(),
+    );
+  });
+
+  it("compares through aliases and case, and ignores none", () => {
+    const shared = sharedChordsByDefault([
+      { def: "ENTER" },
+      { def: "return" },
+      { def: "none" },
+      { def: "none" },
+    ]);
+    expect(shared).toEqual(new Set(["return"]));
+  });
+});
+
+describe("chordsIntroducedBy", () => {
+  it("returns only chords absent from the snapshot", () => {
+    expect(chordsIntroducedBy(["return", "kpenter"], ["return"])).toEqual([
+      "kpenter",
+    ]);
+  });
+
+  it("ignores removals and order changes", () => {
+    expect(chordsIntroducedBy(["return"], ["return", "ctrl+return"])).toEqual(
+      [],
+    );
+    expect(chordsIntroducedBy(["a", "b"], ["b", "a"])).toEqual([]);
+  });
+
+  it("compares through aliases and case", () => {
+    expect(chordsIntroducedBy(["ENTER"], ["return"])).toEqual([]);
+  });
+});
+
+describe("findChordConflicts", () => {
+  const bindings = [
+    { id: "app.exit", chords: ["ctrl+q"] },
+    { id: "app.help", chords: ["ctrl+q", "f1"] },
+    { id: "app.quit", chords: ["ctrl+q"] },
+  ];
+
+  it("groups every owner of the same chord into one entry", () => {
+    const result = findChordConflicts("app.target", ["ctrl+q"], bindings);
+    expect(result).toHaveLength(1);
+    expect(result[0].chord).toBe("ctrl+q");
+    expect(result[0].items.map((i) => i.id)).toEqual([
+      "app.exit",
+      "app.help",
+      "app.quit",
+    ]);
+  });
+
+  it("returns one entry per conflicting chord, in input order", () => {
+    const result = findChordConflicts(
+      "app.target",
+      ["f1", "ctrl+q"],
+      bindings,
+    );
+    expect(result.map((entry) => entry.chord)).toEqual(["f1", "ctrl+q"]);
+  });
+
+  it("ignores the command being edited and non-conflicting chords", () => {
+    expect(findChordConflicts("app.help", ["f1"], bindings)).toEqual([]);
+    expect(findChordConflicts("app.target", ["ctrl+alt+z"], bindings)).toEqual(
+      [],
+    );
+  });
+
+  it("matches chords through aliases and case", () => {
+    const result = findChordConflicts("app.target", ["ENTER"], [
+      { id: "app.submit", chords: ["return"] },
+    ]);
+    expect(result).toHaveLength(1);
   });
 });

@@ -990,6 +990,50 @@ body.km-l2-open .km-overlay { pointer-events: none; }
 .km-unsaved-text { margin-bottom: 0; flex: 1; min-width: 0; }
 .km-unsaved-actions { display: flex; gap: 8px; flex-shrink: 0; margin-left: auto; }
 
+/* 冲突确认：一次性列出全部被占用按键 */
+.km-conflict-head {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.km-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.km-conflict-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.km-conflict-keys { flex-shrink: 0; }
+.km-conflict-owners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--vscode-foreground);
+}
+.km-conflict-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.km-conflict-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+.km-conflict-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .km-l2-capture-hint {
   display: flex;
   align-items: center;

@@ -99,6 +99,7 @@ When the running CLI is **OpenCode v2** (major version ≥ 2), a keymap icon app
 - Shows custom bindings from `~/.config/opencode/cli.json` (`keybinds`); modified entries display the default value
 - Click a key chip (or double-click a row) to open the editor and record a new binding
 - A command can have **multiple shortcuts**; add, replace, or delete individual bindings
+- Binding a key another command already uses lists every conflict at once: **Keep** allows multiple commands to share the key, **Overwrite** removes it from the other commands
 - Leader sequences (for example `Ctrl+X` then `N`) are recorded by pressing Leader then the follow-up key
 - Saves back to `cli.json` immediately; empty bindings write `none`, and restoring defaults removes the override key
 - Reset requires confirmation

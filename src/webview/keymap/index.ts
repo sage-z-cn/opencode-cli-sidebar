@@ -4,13 +4,16 @@
  */
 import type { HostMessage, KeymapItem } from "../../types";
 import {
+  chordsIntroducedBy,
   chordsOf,
   effectiveBinding,
+  findChordConflicts,
   getDisplayState,
   hasUserOverride,
   isNoneValue,
   normChord,
   normalizeBinding,
+  sharedChordsByDefault,
   toPersistedValue,
   uniqueChords,
 } from "../../services/openCodeKeymapState";
@@ -87,12 +90,20 @@ type L2State = {
   original: string[];
 };
 
-/** 待确认的快捷键冲突：用户选择是否覆盖其他命令的占用。 */
-type PendingConflict = {
+/** 一个 chord 及其占用的其他命令；同一 chord 可能被多个命令同时使用。 */
+type ConflictEntry = {
   chord: string;
+  items: KeymapItem[];
+};
+
+/**
+ * 待确认的快捷键冲突：一次性列出全部占用项，由用户选择覆盖（对方让出）
+ * 或保留（允许重复绑定）。
+ */
+type PendingConflict = {
   mode: "add" | "replace" | "save";
   index?: number;
-  conflict: KeymapItem;
+  entries: ConflictEntry[];
 };
 
 let items: KeymapItem[] = [];
@@ -103,6 +114,20 @@ let activeGroup = "general";
 let l2: L2State | null = null;
 let capture: CaptureState | null = null;
 let pendingConflict: PendingConflict | null = null;
+/**
+ * 用户已选择「保留」的重复绑定（归一化 chord）。
+ * 仅作用于当前 L2 编辑会话，避免同一冲突在保存时被反复追问。
+ */
+let allowedChords = new Set<string>();
+/**
+ * 目录里默认就被多个命令共用的按键。
+ *
+ * OpenCode TUI 按上下文分派按键，`return`、`ctrl+d`、`down` 这类键在默认
+ * 配置里本来就由多个命令共用（241 个命令中有 35 个按键如此）。这类重复是
+ * 设计的一部分，不应在编辑时提示冲突；只有用户把一个原本独占的按键
+ * 改到已被占用的命令上时才需要确认。
+ */
+let sharedByDefault = new Set<string>();
 let navScrollLock = false;
 let navScrollUnlockTimer: ReturnType<typeof setTimeout> | null = null;
 /** 打开 L2 并进入录制的那次 click 会冒泡到 document，忽略以免立刻 stopCapture */
@@ -479,8 +504,8 @@ function clearL2Msg(): void {
 }
 
 /**
- * 冲突提示：说明该按键已被哪个命令占用，由用户选择是否覆盖。
- * 覆盖即从对方命令的绑定列表中移除该按键。
+ * 冲突提示：一次性列出所有已被占用的按键及其占用命令，由用户选择
+ * 覆盖（对方让出该按键）或保留（允许同一按键绑定多个命令）。
  */
 function showConflictPrompt(pending: PendingConflict): void {
   pendingConflict = pending;
@@ -488,35 +513,50 @@ function showConflictPrompt(pending: PendingConflict): void {
   if (!el) return;
   el.classList.remove("hidden", "error", "warning", "is-unsaved");
   el.classList.add("warning", "is-conflict");
+  const lines = pending.entries
+    .map((entry) => {
+      const owners = entry.items
+        .map(
+          (item) =>
+            `<span class="km-conflict-owner" title="${escapeHtml(item.id)}">${escapeHtml(item.title)}</span>`,
+        )
+        .join("");
+      return `<div class="km-conflict-line"><span class="km-conflict-keys">${renderOneChord(entry.chord)}</span><span class="km-conflict-owners">${owners}</span></div>`;
+    })
+    .join("");
   el.innerHTML = `
-    <div class="km-unsaved-row">
-      <div class="km-unsaved-text">${escapeHtml(
-        formatMessage(
-          t(
-            "conflictOverwrite",
-            '{0} is already used by "{1}". Overwrite it?',
-          ),
-          formatKey(pending.chord),
-          pending.conflict.title,
-        ),
-      )}</div>
-      <div class="km-unsaved-actions">
-        <button type="button" class="km-btn" id="km-l2-conflict-cancel">${t(
-          "cancel",
-          "Cancel",
-        )}</button>
-        <button type="button" class="km-btn primary" id="km-l2-conflict-overwrite">${t(
-          "overwrite",
-          "Overwrite",
-        )}</button>
-      </div>
+    <div class="km-conflict-head">${t(
+      "conflictListHead",
+      "These shortcuts are already used by other commands:",
+    )}</div>
+    <div class="km-conflict-list">${lines}</div>
+    <div class="km-conflict-hint">${t(
+      "conflictHint",
+      "Keep allows other commands to share the key; Overwrite removes it from them.",
+    )}</div>
+    <div class="km-conflict-actions">
+      <button type="button" class="km-btn" id="km-l2-conflict-cancel">${t(
+        "cancel",
+        "Cancel",
+      )}</button>
+      <button type="button" class="km-btn" id="km-l2-conflict-keep">${t(
+        "keep",
+        "Keep",
+      )}</button>
+      <button type="button" class="km-btn primary" id="km-l2-conflict-overwrite">${t(
+        "overwrite",
+        "Overwrite",
+      )}</button>
     </div>`;
   el.querySelector("#km-l2-conflict-cancel")?.addEventListener("click", () => {
     clearL2Msg();
   });
+  el.querySelector("#km-l2-conflict-keep")?.addEventListener("click", () => {
+    resolveConflict(false);
+  });
   el.querySelector("#km-l2-conflict-overwrite")?.addEventListener(
     "click",
-    () => resolveConflictOverwrite(),
+    () => resolveConflict(true),
   );
 }
 
@@ -533,33 +573,73 @@ function unbindChordFrom(item: KeymapItem, chord: string): void {
   postMessage({ type: "saveKeybind", id: item.id, chords: remaining });
 }
 
-/** 用户确认覆盖：对方命令让出该按键，再继续应用/保存当前修改。 */
-function resolveConflictOverwrite(): void {
+/**
+ * 用户确认冲突处理方式：overwrite 时先让占用方让出这些按键，
+ * 再继续应用/保存当前修改；keep 时保留对方绑定，允许重复。
+ */
+function resolveConflict(overwrite: boolean): void {
   const pending = pendingConflict;
   if (!pending || !l2) {
     clearL2Msg();
     return;
   }
   pendingConflict = null;
-  unbindChordFrom(pending.conflict, pending.chord);
-  render();
+
   if (pending.mode === "save") {
+    if (overwrite) {
+      for (const entry of pending.entries) {
+        for (const item of entry.items) {
+          unbindChordFrom(item, entry.chord);
+        }
+      }
+      render();
+    } else {
+      // 保留：记住这些按键，后续保存不再就同一冲突追问
+      for (const entry of pending.entries) {
+        allowedChords.add(normChord(entry.chord));
+      }
+    }
     clearL2Msg();
-    closeL2(true);
+    persistDraft();
+    closeL2(false);
     return;
   }
-  const applied = applyCapturedChord(
-    l2.id,
-    l2.draft,
-    pending.chord,
-    pending.mode,
-    pending.index,
-  );
-  if (applied) {
+
+  const [entry] = pending.entries;
+  if (!overwrite) {
+    allowedChords.add(normChord(entry.chord));
+  } else {
+    for (const item of entry.items) {
+      unbindChordFrom(item, entry.chord);
+    }
+    render();
+  }
+  if (commitChordToDraft(entry.chord, pending.mode, pending.index)) {
     clearL2Msg();
   } else {
     renderL2();
   }
+}
+
+/** 草稿里是否已有该 chord（归一化比较）。 */
+function draftHasChord(chord: string): boolean {
+  if (!l2) return false;
+  const n = normChord(chord);
+  return l2.draft.some((c) => normChord(c) === n);
+}
+
+/**
+ * 该 chord 是否是本次编辑新引入的绑定。
+ *
+ * 打开编辑器时就已存在的按键属于既有状态，重录一次不需要再询问冲突。
+ */
+function isNewChord(chord: string): boolean {
+  return !l2 || chordsIntroducedBy([chord], l2.original).length > 0;
+}
+
+/** 草稿里本次编辑新引入的按键。 */
+function addedChords(): string[] {
+  return l2 ? chordsIntroducedBy(l2.draft, l2.original) : [];
 }
 
 export function openKeymapModal(): void {
@@ -668,6 +748,7 @@ export function applyKeymapData(
 ): void {
   items = message.items ?? [];
   overrides = { ...(message.overrides ?? {}) };
+  sharedByDefault = sharedChordsByDefault(items);
   $("#km-reload")?.classList.remove("is-spinning");
   // 错误横幅是粘性的：宿主保存失败后会重发 keymapData，此处不清除
   if (!$("#km-overlay")?.classList.contains("hidden")) {
@@ -722,6 +803,7 @@ function openL2(id: string, options?: { captureIndex?: number }): void {
     original: draft.slice(),
   };
   capture = null;
+  allowedChords = new Set<string>();
   clearL2Msg();
   document.body.classList.add("km-l2-open");
   $("#km-l2-overlay")?.classList.remove("hidden");
@@ -805,7 +887,7 @@ function closeL2(save: boolean): void {
       const index = capture.index;
       // 冲突时改为弹出覆盖确认，不恢复录制，避免按键继续覆盖提示
       capture = null;
-      if (!applyCapturedChord(l2.id, l2.draft, pending, mode, index)) {
+      if (!applyCapturedChord(l2.id, pending, mode, index)) {
         renderL2();
         return;
       }
@@ -813,27 +895,15 @@ function closeL2(save: boolean): void {
       stopCapture();
     }
 
-    // 保存前校验草稿全部 chord，冲突时询问是否覆盖对方绑定
-    const id = l2.id;
-    for (const chord of l2.draft) {
-      const conflict = findConflict(id, chord);
-      if (conflict) {
-        showConflictPrompt({ chord, mode: "save", conflict });
-        renderL2();
-        return;
-      }
+    // 保存时只校验本次新增的按键：编辑器打开时就已存在的绑定
+    // （含与其他命令的既有重复）不应阻止一次纯删除/纯改动的保存
+    const conflicts = findConflicts(l2.id, addedChords());
+    if (conflicts.length) {
+      showConflictPrompt({ mode: "save", entries: conflicts });
+      renderL2();
+      return;
     }
-
-    const chords = l2.draft.slice();
-    const def = l2.def;
-    // 本地立即生效，不等 host 回包
-    const persisted = toPersistedValue(chords, def);
-    if (persisted === undefined) {
-      delete overrides[id];
-    } else {
-      overrides[id] = persisted;
-    }
-    postMessage({ type: "saveKeybind", id, chords });
+    persistDraft();
   }
   clearL2Msg();
   l2 = null;
@@ -843,20 +913,63 @@ function closeL2(save: boolean): void {
   render();
 }
 
-/** 将一个 chord 应用到草稿列表；失败返回 false。 */
+/** 把 L2 草稿写入 cli.json（不重新校验冲突，供已确认的流程复用）。 */
+function persistDraft(): void {
+  if (!l2) return;
+  const id = l2.id;
+  const chords = l2.draft.slice();
+  // 本地立即生效，不等 host 回包
+  const persisted = toPersistedValue(chords, l2.def);
+  if (persisted === undefined) {
+    delete overrides[id];
+  } else {
+    overrides[id] = persisted;
+  }
+  postMessage({ type: "saveKeybind", id, chords });
+}
+
+/** 将一个 chord 应用到草稿列表；冲突或重复时返回 false。 */
 function applyCapturedChord(
   id: string,
-  draft: string[],
   chord: string,
   mode: "add" | "replace",
   index?: number,
 ): boolean {
-  const conflict = findConflict(id, chord);
-  if (conflict) {
-    showConflictPrompt({ chord, mode, index, conflict });
+  // 重复校验先于冲突检测：草稿里已有的按键无需占用方让出，
+  // 也就不会出现「先解绑、后因重复失败」导致两边都丢键的情况
+  if (mode === "add" && draftHasChord(chord)) {
+    setL2Msg(
+      formatMessage(
+        t("duplicateChord", "This command already has {0}"),
+        formatKey(chord),
+      ),
+      "warning",
+    );
     return false;
   }
-  const list = draft.slice();
+  // 原有绑定重录一次不算新增，不必再询问冲突
+  if (isNewChord(chord)) {
+    const conflict = findConflicts(id, [chord]);
+    if (conflict.length) {
+      showConflictPrompt({ mode, index, entries: conflict });
+      return false;
+    }
+  }
+  if (!commitChordToDraft(chord, mode, index)) {
+    return false;
+  }
+  clearL2Msg();
+  return true;
+}
+
+/** 把 chord 写入草稿（replace 覆盖指定槽位，add 追加并去重）。 */
+function commitChordToDraft(
+  chord: string,
+  mode: "add" | "replace",
+  index?: number,
+): boolean {
+  if (!l2) return false;
+  const list = l2.draft.slice();
   if (mode === "replace" && index != null) {
     if (index >= 0 && index < list.length) {
       list[index] = chord;
@@ -876,10 +989,7 @@ function applyCapturedChord(
     }
     list.push(chord);
   }
-  if (l2) {
-    l2.draft = uniqueChords(list);
-  }
-  clearL2Msg();
+  l2.draft = uniqueChords(list);
   return true;
 }
 
@@ -887,7 +997,7 @@ function commitChord(chord: string): void {
   if (!l2 || !capture) return;
   const mode = capture.mode;
   const index = capture.index;
-  if (!applyCapturedChord(l2.id, l2.draft, chord, mode, index)) {
+  if (!applyCapturedChord(l2.id, chord, mode, index)) {
     // 冲突/重复：停止录制，避免预览键“假成功”
     stopCapture();
     return;
@@ -908,15 +1018,22 @@ function stopCapture(): void {
   renderL2();
 }
 
-function findConflict(id: string, chord: string): KeymapItem | undefined {
-  const n = normChord(chord);
-  for (const other of items) {
-    if (other.id === id) continue;
-    if (effChords(other.id).some((c) => normChord(c) === n)) {
-      return other;
-    }
-  }
-  return undefined;
+/**
+ * 收集一批 chord 的全部占用命令；同一 chord 的多个占用方合并成一条。
+ *
+ * 已被目录默认共用的按键（如 `return`）直接跳过：这是 OpenCode 按上下文
+ * 分派的设计，不该提示；用户已选「保留」的按键同样跳过。
+ */
+function findConflicts(id: string, chords: readonly string[]): ConflictEntry[] {
+  const pending = chords.filter((chord) => {
+    const n = normChord(chord);
+    return !sharedByDefault.has(n) && !allowedChords.has(n);
+  });
+  return findChordConflicts(
+    id,
+    pending,
+    items.map((item) => ({ ...item, chords: effChords(item.id) })),
+  );
 }
 
 /** 重置需确认，避免误点直接覆盖用户配置。 */
