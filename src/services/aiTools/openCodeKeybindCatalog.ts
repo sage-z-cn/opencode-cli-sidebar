@@ -1,7 +1,7 @@
 /**
  * OpenCode v2 TUI keybind catalog (built-in defaults).
  *
- * Source of truth: verified 2026-10-14 against released opencode v2.0.28,
+ * Source of truth: verified 2026-12-07 against released opencode v2.4.5,
  *   opencode-source packages/tui/src/config/keybind.ts → Definitions
  * User config keys use dotted command ids in ~/.config/opencode/cli.json → keybinds.
  */
@@ -263,6 +263,13 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     def: "<leader>g",
   },
   {
+    id: "session.find",
+    group: "session" as KeymapGroup,
+    title: "Find in session",
+    desc: "Search the current session transcript",
+    def: "<leader>f,super+f",
+  },
+  {
     id: "session.export",
     group: "session" as KeymapGroup,
     title: "Export session",
@@ -314,15 +321,15 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
   {
     id: "session.share",
     group: "session" as KeymapGroup,
-    title: "Share session",
-    desc: "Share the current session",
+    title: "Deprecated: share session",
+    desc: "Deprecated: session sharing was removed",
     def: "none",
   },
   {
     id: "session.unshare",
     group: "session" as KeymapGroup,
-    title: "Unshare session",
-    desc: "Stop sharing the session",
+    title: "Deprecated: unshare session",
+    desc: "Deprecated: session sharing was removed",
     def: "none",
   },
   {
@@ -669,6 +676,27 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     def: "ctrl+d",
   },
   {
+    id: "composer.script.up",
+    group: "session" as KeymapGroup,
+    title: "Previous script",
+    desc: "Previous script",
+    def: "up",
+  },
+  {
+    id: "composer.script.down",
+    group: "session" as KeymapGroup,
+    title: "Next script",
+    desc: "Next script",
+    def: "down",
+  },
+  {
+    id: "composer.script.cancel",
+    group: "session" as KeymapGroup,
+    title: "Cancel script",
+    desc: "Cancel script",
+    def: "ctrl+d",
+  },
+  {
     id: "composer.terminal.up",
     group: "session" as KeymapGroup,
     title: "Previous terminal",
@@ -694,14 +722,14 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     group: "nav" as KeymapGroup,
     title: "Page up",
     desc: "Scroll the message area up one page",
-    def: "pageup,ctrl+alt+b",
+    def: "pageup,ctrl+alt+b,kppageup",
   },
   {
     id: "session.page.down",
     group: "nav" as KeymapGroup,
     title: "Page down",
     desc: "Scroll the message area down one page",
-    def: "pagedown,ctrl+alt+f",
+    def: "pagedown,ctrl+alt+f,kppagedown",
   },
   {
     id: "session.line.up",
@@ -736,14 +764,14 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     group: "nav" as KeymapGroup,
     title: "First message",
     desc: "Jump to the first message",
-    def: "ctrl+g,home,alt+home",
+    def: "ctrl+g,home,alt+home,kphome",
   },
   {
     id: "session.last",
     group: "nav" as KeymapGroup,
     title: "Last message",
     desc: "Jump to the last message",
-    def: "ctrl+alt+g,end",
+    def: "ctrl+alt+g,end,kpend",
   },
   {
     id: "session.message.next",
@@ -844,6 +872,13 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     def: "ctrl+f",
   },
   {
+    id: "model.dialog.usage",
+    group: "model" as KeymapGroup,
+    title: "Usage limits",
+    desc: "Open usage limits from the model dialog",
+    def: "ctrl+u",
+  },
+  {
     id: "model.cycle_recent",
     group: "model" as KeymapGroup,
     title: "Recent model",
@@ -876,6 +911,13 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     group: "model" as KeymapGroup,
     title: "MCP list",
     desc: "List MCP servers",
+    def: "none",
+  },
+  {
+    id: "usage.show",
+    group: "model" as KeymapGroup,
+    title: "View usage limits",
+    desc: "Open the usage limits dialog",
     def: "none",
   },
   {
@@ -918,6 +960,20 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     group: "model" as KeymapGroup,
     title: "Variant list",
     desc: "List model variants",
+    def: "none",
+  },
+  {
+    id: "speed.cycle",
+    group: "model" as KeymapGroup,
+    title: "Cycle model speed",
+    desc: "Switch the model speed",
+    def: "none",
+  },
+  {
+    id: "speed.list",
+    group: "model" as KeymapGroup,
+    title: "Model speeds",
+    desc: "List model speeds",
     def: "none",
   },
   {
@@ -1334,6 +1390,13 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     def: "ctrl+d",
   },
   {
+    id: "dialog.integration.copy",
+    group: "dialog" as KeymapGroup,
+    title: "Copy authorization link",
+    desc: "Copy the authorization link to the clipboard",
+    def: "tab",
+  },
+  {
     id: "dialog.mcp.toggle",
     group: "dialog" as KeymapGroup,
     title: "Toggle MCP",
@@ -1605,6 +1668,13 @@ export const OPENCODE_KEYBIND_CATALOG: readonly KeymapItem[] = [
     title: "Toggle view",
     desc: "Toggle split/unified view",
     def: "v",
+  },
+  {
+    id: "diff.toggle_fullscreen",
+    group: "diff" as KeymapGroup,
+    title: "Toggle diff fullscreen",
+    desc: "Toggle diff viewer full screen",
+    def: "f",
   },
   {
     id: "diff.mark_reviewed",

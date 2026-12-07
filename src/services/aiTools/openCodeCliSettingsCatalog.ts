@@ -1,7 +1,7 @@
 /**
  * OpenCode cli.json non-keybind settings catalog.
  *
- * Source of truth (verified 2026-10-14 against released opencode v2.0.28,
+ * Source of truth (verified 2026-12-07 against released opencode v2.4.5,
  * opencode-source packages/tui/src/config/index.tsx):
  *   theme / leader / scroll / attention / diffs / terminal / prompt /
  *   session / tabs / mini / debug / experimental / animations / highlights /
@@ -56,6 +56,7 @@ export const OPENCODE_BUILTIN_THEMES: readonly OpenCodeCliSettingOption[] = [
   { value: "nord", label: "nord" },
   { value: "one-dark", label: "one-dark" },
   { value: "opencode", label: "opencode" },
+  { value: "opencode-classic", label: "opencode-classic" },
   { value: "orng", label: "orng" },
   { value: "osaka-jade", label: "osaka-jade" },
   { value: "palenight", label: "palenight" },
@@ -139,14 +140,16 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     id: "cursor.style",
     group: "appearance",
     title: l10n.t("Cursor style"),
-    desc: l10n.t("default keeps the terminal setting"),
+    desc: l10n.t(
+      "block is the default; the default option keeps the terminal cursor style",
+    ),
     type: "enum",
-    def: "default",
+    def: "block",
     options: [
-      { value: "default", label: l10n.t("Default") },
       { value: "block", label: l10n.t("Block") },
       { value: "underline", label: l10n.t("Underline") },
       { value: "line", label: l10n.t("Line") },
+      { value: "default", label: l10n.t("Default") },
     ],
   },
   {
@@ -193,7 +196,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Leader timeout"),
     desc: l10n.t("Milliseconds to wait for the next key after the leader key"),
     type: "number",
-    def: 1000,
+    def: 2000,
     min: 1,
   },
   {
@@ -235,6 +238,20 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     desc: l10n.t("Show the session transcript scrollbar"),
     type: "boolean",
     def: true,
+  },
+  {
+    id: "session.submit_scroll",
+    group: "session",
+    title: l10n.t("Scroll on send"),
+    desc: l10n.t(
+      "Jump to the latest message when sending a prompt, or keep the current position",
+    ),
+    type: "enum",
+    def: "bottom",
+    options: [
+      { value: "bottom", label: l10n.t("Jump to latest") },
+      { value: "keep", label: l10n.t("Keep position") },
+    ],
   },
   {
     id: "session.thinking",
@@ -284,7 +301,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Show TPS"),
     desc: l10n.t("Show average tokens per second"),
     type: "boolean",
-    def: false,
+    def: true,
   },
   {
     id: "session.markdown",
@@ -294,8 +311,8 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     type: "enum",
     def: "rendered",
     options: [
-      { value: "rendered", label: l10n.t("Rendered") },
       { value: "source", label: l10n.t("Source") },
+      { value: "rendered", label: l10n.t("Rendered") },
     ],
   },
   {
@@ -343,7 +360,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Tab scope"),
     desc: l10n.t("Share tabs globally or per working directory"),
     type: "enum",
-    def: "global",
+    def: "cwd",
     options: [
       { value: "global", label: l10n.t("Global") },
       { value: "cwd", label: l10n.t("Per directory") },
@@ -418,6 +435,14 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     def: false,
   },
   {
+    id: "diffs.fullscreen",
+    group: "diff",
+    title: l10n.t("Diff fullscreen"),
+    desc: l10n.t("Open the diff side panel in full screen"),
+    type: "boolean",
+    def: false,
+  },
+  {
     id: "diffs.view",
     group: "diff",
     title: l10n.t("Diff layout"),
@@ -460,7 +485,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("System notifications"),
     desc: l10n.t("Notify when attention is needed"),
     type: "boolean",
-    def: true,
+    def: false,
   },
   {
     id: "attention.sound",
@@ -468,7 +493,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Attention sounds"),
     desc: l10n.t("Play attention sounds"),
     type: "boolean",
-    def: true,
+    def: false,
   },
   {
     id: "attention.volume",
@@ -476,7 +501,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Volume"),
     desc: l10n.t("Attention sound volume"),
     type: "range",
-    def: 0.5,
+    def: 0.4,
     min: 0,
     max: 1,
     step: 0.05,
@@ -487,7 +512,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     title: l10n.t("Sound pack ID"),
     desc: l10n.t("Active attention sound pack"),
     type: "string",
-    def: "",
+    def: "opencode.default",
   },
   {
     id: "attention.sounds",
