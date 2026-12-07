@@ -5,6 +5,10 @@ All notable changes to the "OpenCode CLI Sidebar" extension will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+#### 6.0.8
+**New Features**
+- **Catalog**: Sync the OpenCode CLI catalogs with v2.4.5, so the sidebar reflects the latest available commands and options.
+
 #### 6.0.7
 **New Features**
 - **Keymap**: Detect and resolve shortcut conflicts when saving key bindings, so overlapping shortcuts are flagged before they take effect.
