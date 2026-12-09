@@ -6,28 +6,21 @@
 
 在 VS Code 侧边栏中嵌入 OpenCode AI 编程助手，提供完整终端管理。
 
-非官方第三方扩展，与 OpenCode 团队无关。
-
 ![OpenCode CLI Sidebar 截图](screenshot/screenshot.webp)
 
 ## 功能特性
 
-- **自动启动 OpenCode**: 侧边栏激活时自动启动 OpenCode
-- **magpie 启动等待**: 可选地在启动 OpenCode 前等待本机 magpie 模型网关就绪，带超时上限与跳过操作
-- **完整 TUI 支持**: xterm.js + WebGL 渲染的终端模拟
-- **单终端模式**: 专注的单终端体验，支持会话/实例切换
-- **Pill 工具栏**: 侧边栏工具栏中的静态 OpenCode 标识
-- **OpenCode v2 快捷键**: 在侧边栏工具栏查看并修改 OpenCode TUI 快捷键（仅 OpenCode v2）
-- **HTTP API 集成**: 通过 HTTP API 与 OpenCode CLI 双向通信（兼容 OpenCode v1 与 v2）
-- **自动上下文共享**: 终端打开时自动共享编辑器上下文
-- **带行号的文件引用**: 以 `@filename#L10-L20` 语法发送文件引用
-- **代码操作**: 对错误和警告触发诊断代码操作
-- **键盘快捷键**: `Alt+A` 发送文件引用，`Cmd+Alt+A` 发送所有打开文件
-- **图片粘贴支持**: 从剪贴板直接粘贴图片到终端
-- **拖放支持**: 按住 Shift 拖放文件/文件夹发送引用
-- **右键菜单集成**: 在资源管理器、编辑器内容区或编辑器选项卡中右键发送到 Opencode
-- **辅助侧边栏**: 将终端停靠在辅助侧边栏实现分屏工作流
-- **高度可配置**: 自定义 OpenCode 命令、字体、终端设置和 HTTP API 行为
+- **自动启动**：侧边栏打开时自动启动 OpenCode。
+- **客户端选择**：通过工具栏在 OpenCode 与 OpenCode Native 之间切换，版本角标跟随当前运行的客户端。
+- **完整 TUI**：xterm.js + WebGL 终端，支持会话/实例切换。
+- **上下文共享**：自动共享打开的文件与选区。
+- **文件引用与快捷键**：用 `Alt+A` 发送 `@file#L10-L20` 引用，用 `Cmd/Ctrl+Alt+A` 发送全部打开文件。
+- **代码操作**：在编辑器中直接修复错误与警告。
+- **多种发送方式**：粘贴图片、按住 Shift 拖放文件，或使用资源管理器、编辑器与选项卡右键菜单。
+- **辅助侧边栏**：将终端停靠在编辑器旁，实现分屏工作流。
+- **快捷键与 CLI 设置**：在侧边栏编辑 TUI 快捷键与 `cli.json` 选项。
+- **高度可配置**：命令、参数、字体、Shell、HTTP 超时等均可调整。
+- **magpie 启动等待**：可选地在启动前等待本机 magpie 网关，带超时上限与跳过操作。
 
 ## 架构
 
@@ -38,9 +31,8 @@
 扩展采用混合通信方式：
 
 1. **HTTP API**: 与 OpenCode CLI 的主要通信通道
-   - 兼容 OpenCode v1 与 v2（通过 `opencode --version` 自动探测）
-   - v1：临时端口范围 16384-65535，启动时追加 `--port=N`
-   - v2：连接 OpenCode 后台服务（从服务状态文件自动发现），使用 Basic 认证
+   - 仅支持 OpenCode v2，不再兼容 v1
+   - 连接 OpenCode 后台服务（从服务状态文件自动发现），使用 Basic 认证
 
 2. **WebView 消息**: 扩展宿主与侧边栏 WebView 之间的终端 I/O
    - xterm.js 终端渲染
@@ -91,9 +83,22 @@
 
 - 按住 **Shift** 拖动文件/文件夹到终端，以 `@file` 引用方式发送
 
+## 客户端选择
+
+工具栏 pill 是客户端选择器：
+
+- **OpenCode**：由 `opencode.commandPath` 指定的 TypeScript CLI
+- **OpenCode Native**：由 `opencode.nativeCommandPath` 指定的 Rust CLI（`opencode-native`，预览）
+
+切换会写入 `opencode.client`、重启侧边栏终端，并保持共享后台服务继续运行。pill 旁的版本角标显示当前实际运行客户端的版本：OpenCode 显示 TypeScript CLI 版本，OpenCode Native 显示 `opencode-native` 版本。
+
+首次激活时如果检测到 OpenCode Native，扩展会提示一次是否切换。之后仍可随时通过工具栏下拉或扩展设置中的“启动与命令行”调整。客户端与命令设置都支持用户级与工作区级；工具栏在已有工作区值时更新工作区，否则更新用户设置。
+
+> 不再支持 OpenCode v1，请先升级到 v2。客户端探测只作提示：探测失败仍可选择，启动失败时会回退到 TypeScript 客户端并给出警告。
+
 ## OpenCode v2 快捷键
 
-当运行的是 **OpenCode v2**（CLI 主版本 ≥ 2）时，侧边栏工具栏会出现快捷键图标（在字体大小与设置之间）。
+侧边栏工具栏会出现快捷键图标（在字体大小与设置之间）。
 
 - 列出全部 OpenCode TUI 快捷键，支持搜索、状态筛选（已绑定 / 已修改 / 未绑定）和分类导航
 - 读取 `~/.config/opencode/cli.json` 中的自定义绑定（`keybinds`）；已修改项会显示默认值
@@ -104,11 +109,11 @@
 - 立即写回 `cli.json`：清空绑定写入 `none`，恢复默认则删除对应覆盖项
 - 重置前会二次确认
 
-> OpenCode v1 下不显示快捷键按钮。
+
 
 ## OpenCode 更新
 
-在 OpenCode v2 下，扩展可以直接在侧边栏内更新 OpenCode CLI。
+扩展可以在侧边栏内更新 TypeScript 版 OpenCode CLI。OpenCode Native 不在此更新；版本角标会显示它当前安装的版本。
 
 - **自动检查**：激活后不久在后台检查一次（npm 官方源优先，失败时回退 npmmirror 与腾讯云 npm 镜像），之后按 `update.checkIntervalHours` 小时的间隔定期检查；未发现更新时保持安静
 - **手动检查**：在命令面板运行 `OpenCode CLI Sidebar: Check for OpenCode Updates` 命令，或使用设置菜单中的检查入口
@@ -117,20 +122,21 @@
 - **nvm 自动处理**：在 nvm-windows 上自动执行所需的 `reshim`，遇到 nvm 防火墙拦截时自动信任并重试；自动处理失败时展示需要手动执行的命令
 - **设置项**：`update.autoCheck`（默认 `true`）开关后台检查；`update.checkIntervalHours`（默认 `24`，最小 `1`）设置检查间隔
 
-> 更新功能需要 OpenCode v2 及以上版本；OpenCode v1 下不显示版本入口。
+
 
 ## OpenCode CLI 设置
 
-同样在 OpenCode v2 下，快捷键按钮旁会出现 **OpenCode CLI 设置** 按钮（在快捷键与扩展设置之间），用于编辑 `cli.json` 中的 TUI 配置。
+快捷键按钮旁会出现 **OpenCode CLI 设置** 按钮（在快捷键与扩展设置之间），用于编辑 `cli.json` 中的 TUI 配置。
 
 - 按分组展示：外观、输入与滚动、会话展示、标签、差异视图、终端、通知与声音、Mini 模式、调试与实验、插件
 - 侧栏只用于定位到对应分组；内容区一次铺开全部设置
 - 主题名称为下拉，选项含内置主题与 `themes/*.json` 自定义主题
 - 开关/下拉即时保存；文本与数字失焦保存；滑杆松手保存
 - 「快捷键绑定」分组为跳转链接，打开上方的 Keymap 弹窗
+- OpenCode Native 额外提供两个独占选项：`session.footer_cost` 与 `session.context_ring`。
 - 写回 `cli.json` 时保留其它字段；改回默认值会删除对应键
 
-> 该按钮与快捷键按钮同样仅在 OpenCode v2 下显示。
+
 
 ## WebDAV 配置同步
 
@@ -142,23 +148,17 @@
 
 ### 功能
 
-- **版本探测**：通过 `opencode --version` 自动探测 v1/v2（主版本号 >= 2 视为 v2）
-- **自动发现**：v1 自动发现 HTTP 服务器端口（临时端口），v2 从服务状态文件发现后台服务（失败时回退 `opencode service status`）
-- **健康检查**：v1 使用 `GET /global/health`，v2 使用 `GET /api/info`，发送命令前验证可用性
+- **版本检查**：要求 OpenCode v2；`--version` 或有效的 v2 服务注册用于确认支持
+- **自动发现**：从服务状态文件发现后台服务，失败时回退 `opencode service status`
+- **健康检查**：使用 `GET /api/info`，发送命令前验证可用性
 - **重试逻辑**：指数退避确保可靠通信
 - **上下文共享**：终端打开时自动共享编辑器上下文
 
 ### 工作方式
 
-**OpenCode v1：**
-
-1. 扩展以 `--port=N` 启动 OpenCode，N 为临时端口（16384-65535）
-2. 文件引用和上下文通过 HTTP POST 发送到 `/tui/append-prompt`（通过 `x-opencode-directory` 请求头按工作区路由）
-3. 健康检查使用 `GET /global/health`
-
 **OpenCode v2：**
 
-1. v2 的 TUI 不再接受 `--port` 参数，而是连接 OpenCode 后台服务
+1. TUI 连接 OpenCode 后台服务，不再传入 `--port`
 2. 扩展从服务状态文件读取服务地址与凭据（`~/.local/state/opencode/service.json`；Windows 下为 `AppData\Local\opencode\service.json` 或 `AppData\Roaming\opencode\service.json`），失败时回退到 `opencode service status`
 3. 所有请求使用 HTTP Basic 认证（用户名 `opencode`，密码来自服务状态文件）
 4. 健康检查使用 `GET /api/info`，工作区目录通过 `GET /api/location` 解析
@@ -208,8 +208,10 @@
 
 | 设置                                        | 类型    | 默认值       | 描述                                       |
 | ------------------------------------------- | ------- | ------------ | ------------------------------------------ |
-| `opencode-cli-sidebar.opencode.commandPath`  | string  | `"opencode"` | 启动 OpenCode CLI 的命令或可执行文件路径    |
-| `opencode-cli-sidebar.opencode.args`         | array   | `[]`         | 传给 OpenCode CLI 的额外参数                |
+| `opencode-cli-sidebar.opencode.client` | string | `"typescript"` | 启动的客户端：`typescript`（OpenCode）或 `rust`（OpenCode Native） |
+| `opencode-cli-sidebar.opencode.commandPath` | string | `"opencode"` | 启动 TypeScript CLI 的命令或可执行文件路径 |
+| `opencode-cli-sidebar.opencode.nativeCommandPath` | string | `"opencode-native"` | 启动 OpenCode Native 的命令或可执行文件路径 |
+| `opencode-cli-sidebar.opencode.args` | array | `[]` | 传给所选客户端的额外参数 |
 | `opencode-cli-sidebar.opencode.continueLastSession` | boolean | `true` | 终端启动时续接上一次 OpenCode 会话   |
 | `opencode-cli-sidebar.startup.coordinate`    | boolean | `true`       | 在多个 VS Code 窗口之间协调 OpenCode 后台服务的启动 |
 
@@ -242,6 +244,7 @@
   "opencode-cli-sidebar.httpTimeout": 5000,
   "opencode-cli-sidebar.autoShareContext": true,
   "opencode-cli-sidebar.startup.coordinate": true,
+  "opencode-cli-sidebar.opencode.client": "typescript",
   "opencode-cli-sidebar.opencode.commandPath": "opencode"
 }
 ```
