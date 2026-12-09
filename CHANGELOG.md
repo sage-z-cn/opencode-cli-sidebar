@@ -5,6 +5,26 @@ All notable changes to the "OpenCode CLI Sidebar" extension will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+#### 6.1.0
+**New Features**
+- **Client Selector**: Choose between OpenCode and OpenCode Native from the toolbar pill or the extension settings; the version badge follows the client that is actually running.
+- **Native Detection**: Detect OpenCode Native on activation and offer a one-time switch, also adjustable later from the toolbar or settings.
+- **CLI Settings**: Add search across setting titles, `cli.json` paths, and descriptions, including aliases for OpenCode Native-only options.
+- **CLI Settings**: Add OpenCode Native options `session.footer_cost` and `session.context_ring`, and mark them with a Native badge.
+- **Keymap**: Sync the keybind catalog with OpenCode Native, including media and picture-in-picture bindings.
+
+**Improvements**
+- **Settings**: Put the client and both command fields first, and show only the command field that applies to the selected client.
+- **Settings**: Let the client selection use user or workspace scope.
+- **README**: Document client selection, v2-only runtime support, and the updated feature list.
+
+**Breaking Changes**
+- **OpenCode v1**: No longer supported. The extension now requires OpenCode v2 and no longer allocates `--port`, scans legacy processes, or uses the v1 HTTP API.
+
+**Bug Fixes**
+- **Client Detection**: Probe clients through the terminal shell with a direct-execution fallback, so a missing profile or shell shim no longer reports an installed client as missing.
+- **Version Badge**: Show the OpenCode Native version while Native is running instead of keeping the previous TypeScript CLI version.
+
 #### 6.0.8
 **New Features**
 - **Catalog**: Sync the OpenCode CLI catalogs with v2.4.5, so the sidebar reflects the latest available commands and options.
