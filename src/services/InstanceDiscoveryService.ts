@@ -84,53 +84,7 @@ export class InstanceDiscoveryService {
       }
     }
 
-    if (!this.enableProcessScan) {
-      this.logger.debug("Process scanning disabled by configuration");
-      return [];
-    }
-
-    const scanned = await this.scanProcesses();
-    const healthyInstances: OpenCodeInstance[] = [];
-
-    for (const candidate of scanned) {
-      if (this.disposed) {
-        return [];
-      }
-
-      try {
-        const isHealthy = await this.healthCheck(candidate.port);
-        if (!isHealthy) {
-          continue;
-        }
-
-        const workspacePath = await this.getWorkspacePath(candidate.port);
-        healthyInstances.push({
-          pid: candidate.pid,
-          port: candidate.port,
-          workspacePath,
-        });
-      } catch (error) {
-        this.logger.debug(
-          `Health check failed for port ${candidate.port}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        continue;
-      }
-    }
-
-    const matchedInstances = this.filterByWorkspace(healthyInstances);
-    if (matchedInstances.length > 0) {
-      this.instances = matchedInstances;
-      this.syncToInstanceStore(this.instances);
-      return [...this.instances];
-    }
-
-    const spawned = await this.spawnOpenCode();
-    if (spawned) {
-      this.instances = [spawned];
-      this.syncToInstanceStore(this.instances);
-      return [...this.instances];
-    }
-
+    this.logger.debug("No OpenCode v2 background service is running");
     this.instances = [];
     this.syncToInstanceStore(this.instances);
     return [];

@@ -20,38 +20,31 @@ export class ConnectionResolver {
     private readonly logger?: ILogger,
   ) {}
 
-  /** Resolves a healthy port for an instance, or undefined when unavailable. */
+  /** Resolves the v2 background service endpoint for an instance. */
   public async resolve(instanceId: InstanceId): Promise<number | undefined> {
-    const record = this.instanceStore.get(instanceId);
-    this.log(`Resolving instance '${instanceId}'`);
-
-    const storedPort = this.getStoredPort(record);
-    if (storedPort !== undefined) {
-      this.log(`Tier 1: found stored port ${storedPort} for '${instanceId}'`);
-
-      if (await this.healthCheck(instanceId, storedPort)) {
-        this.log(`Tier 2: stored port ${storedPort} is healthy`);
-        this.syncRecordRuntime(instanceId, record, { port: storedPort });
-        return storedPort;
+    const service = await resolveOpenCodeV2Service();
+    if (!service) {
+      this.log("No OpenCode v2 background service is running");
+      return undefined;
+    }
+    try {
+      const client = OpenCodeApiClient.fromV2Service(service);
+      if (!(await client.healthCheck())) {
+        this.log("OpenCode v2 service health check failed");
+        return undefined;
       }
-
-      this.log(`Tier 2: stored port ${storedPort} failed health check`);
-    } else {
-      this.log(`Tier 1: no stored port found for '${instanceId}'`);
+      this.clientPool.set(instanceId, client);
+      const record = this.instanceStore.get(instanceId);
+      this.syncRecordRuntime(instanceId, record, { port: service.port });
+      return service.port;
+    } catch (error) {
+      this.log(
+        `OpenCode v2 service health check failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return undefined;
     }
-
-    const discoveredPort = await this.resolveFromDiscovery(instanceId, record);
-    if (discoveredPort !== undefined) {
-      return discoveredPort;
-    }
-
-    const spawnedPort = await this.resolveFromSpawn(instanceId, record);
-    if (spawnedPort !== undefined) {
-      return spawnedPort;
-    }
-
-    this.log(`Failed to resolve port for '${instanceId}'`);
-    return undefined;
   }
 
   /** Returns true when normalized paths are equal or parent/child related. */

@@ -36,8 +36,8 @@ vi.mock("../services/OpenCodeCliCompat", async () => {
   >("../services/OpenCodeCliCompat");
   return {
     ...actual,
-    detectOpenCodeMajorVersion: vi.fn().mockResolvedValue(1),
-    detectOpenCodeApiProtocol: vi.fn().mockResolvedValue("v1"),
+    detectOpenCodeMajorVersion: vi.fn().mockResolvedValue(2),
+    detectOpenCodeApiProtocol: vi.fn().mockResolvedValue("v2"),
     resolveOpenCodeV2Service: vi.fn().mockResolvedValue(undefined),
     // extractCliBinary stays the real implementation (pure/deterministic).
     runOpenCodeCliCommand: vi
@@ -61,8 +61,11 @@ describe("SessionRuntime (native-only)", () => {
   let mockRequestStartOpenCode: ReturnType<typeof vi.fn>;
   let sessionRuntime: SessionRuntime;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    const cliCompat = await import("../services/OpenCodeCliCompat");
+    vi.mocked(cliCompat.detectOpenCodeMajorVersion).mockResolvedValue(2);
+    vi.mocked(cliCompat.resolveOpenCodeV2Service).mockResolvedValue(undefined);
     OutputChannelService.resetInstance();
     PortManager.resetInstance();
 
@@ -212,7 +215,7 @@ describe("SessionRuntime (native-only)", () => {
     await sessionRuntime.startOpenCode();
     expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledTimes(1);
     // v1 has no shared service, so the gate is told exactly that.
-    expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledWith("v1");
+    expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledWith("skipped");
 
     // A restart reuses the same path; rewriting cli.json under a running
     // TUI would race that process's own write.
@@ -233,10 +236,9 @@ describe("SessionRuntime (native-only)", () => {
     };
     sessionRuntime = createSessionRuntime({ launchGate });
 
-    // v1 does not consult the shared-service gate at all.
     await sessionRuntime.startOpenCode();
-    expect(launchGate.beforeStart).not.toHaveBeenCalled();
-    expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledWith("v1");
+    expect(launchGate.beforeStart).toHaveBeenCalledTimes(1);
+    expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledWith("ready");
   });
 
   it("waits for the pre-launch sync before spawning the terminal", async () => {
@@ -285,10 +287,7 @@ describe("SessionRuntime (native-only)", () => {
 
     // A restart re-enters startDefaultSession; the backing service must be
     // checked again even though the config sync is first-launch-only.
-    mockRequestStartOpenCode.mockImplementation(async () => {
-      await sessionRuntime.startOpenCode();
-    });
-    await sessionRuntime.switchToInstance("default", { forceRestart: true });
+    await sessionRuntime.restartAndWait("never");
     expect(launchGate.beforeSpawn).toHaveBeenCalledTimes(2);
     expect(launchGate.beforeOpenCodeStart).toHaveBeenCalledTimes(1);
   });
@@ -390,7 +389,7 @@ describe("SessionRuntime (native-only)", () => {
     expect(sessionRuntime.getActiveInstanceId()).toBe(initialId);
   });
 
-  it("restarts the active instance state", () => {
+  it("restarts the active instance state", async () => {
     instanceStore.upsert({
       config: { id: "default" },
       runtime: { terminalKey: "default" },
@@ -399,9 +398,9 @@ describe("SessionRuntime (native-only)", () => {
 
     sessionRuntime = createSessionRuntime();
 
-    sessionRuntime.restart();
+    await sessionRuntime.restartAndWait("never");
 
-    expect(mockRequestStartOpenCode).toHaveBeenCalled();
+    expect(sessionRuntime.isStartedFlag()).toBe(true);
     expect(mockPostMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type: "clearTerminal" }),
     );
@@ -445,14 +444,16 @@ describe("SessionRuntime (native-only)", () => {
     sessionRuntime.restart();
 
     // The prompt reaches the webview before any teardown happens.
-    expect(mockPostMessage).toHaveBeenCalledWith({
-      type: "showServiceRestartPrompt",
+    await vi.waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledWith({
+        type: "showServiceRestartPrompt",
+      });
     });
 
     sessionRuntime.answerServiceRestartPrompt("restartService");
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     expect(runOpenCodeCliCommand).toHaveBeenCalledWith(
       "opencode",
@@ -468,14 +469,16 @@ describe("SessionRuntime (native-only)", () => {
     await startToolSession(2);
 
     sessionRuntime.restart();
-    expect(mockPostMessage).toHaveBeenCalledWith({
-      type: "showServiceRestartPrompt",
+    await vi.waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledWith({
+        type: "showServiceRestartPrompt",
+      });
     });
 
     sessionRuntime.answerServiceRestartPrompt("terminalOnly");
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     const { runOpenCodeCliCommand } = await import("../services/OpenCodeCliCompat");
     expect(runOpenCodeCliCommand).not.toHaveBeenCalled();
@@ -485,15 +488,16 @@ describe("SessionRuntime (native-only)", () => {
     await startToolSession(2);
 
     sessionRuntime.restart();
-    expect(mockPostMessage).toHaveBeenCalledWith({
-      type: "showServiceRestartPrompt",
+    await vi.waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledWith({
+        type: "showServiceRestartPrompt",
+      });
     });
 
     sessionRuntime.answerServiceRestartPrompt("cancel");
 
     // Let the cancelled restart settle, then assert nothing was torn down.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(mockRequestStartOpenCode).not.toHaveBeenCalled();
     expect(mockPostMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "clearTerminal" }),
     );
@@ -505,7 +509,7 @@ describe("SessionRuntime (native-only)", () => {
     sessionRuntime.restart();
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     const { runOpenCodeCliCommand } = await import("../services/OpenCodeCliCompat");
     expect(mockPostMessage).not.toHaveBeenCalledWith({
@@ -526,7 +530,7 @@ describe("SessionRuntime (native-only)", () => {
     sessionRuntime.restart();
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     const { runOpenCodeCliCommand } = await import("../services/OpenCodeCliCompat");
     expect(mockPostMessage).not.toHaveBeenCalledWith({
@@ -546,7 +550,7 @@ describe("SessionRuntime (native-only)", () => {
     sessionRuntime.restart("always");
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     expect(mockPostMessage).not.toHaveBeenCalledWith({
       type: "showServiceRestartPrompt",
@@ -558,19 +562,13 @@ describe("SessionRuntime (native-only)", () => {
     );
   });
 
-  it("does not restart the background service for OpenCode v1", async () => {
+  it("does not launch OpenCode v1", async () => {
     await startToolSession(1);
 
-    sessionRuntime.restart();
-
-    await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
-    });
-    const { runOpenCodeCliCommand } = await import("../services/OpenCodeCliCompat");
-    expect(mockPostMessage).not.toHaveBeenCalledWith({
-      type: "showServiceRestartPrompt",
-    });
-    expect(runOpenCodeCliCommand).not.toHaveBeenCalled();
+    expect(sessionRuntime.isStartedFlag()).toBe(false);
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+      expect.stringContaining("no longer supported"),
+    );
   });
 
   it("judges service restarts by the launch-time command after settings changes", async () => {
@@ -605,13 +603,15 @@ describe("SessionRuntime (native-only)", () => {
     opencodeArgs = ["--standalone"];
     sessionRuntime.restart();
 
-    expect(mockPostMessage).toHaveBeenCalledWith({
-      type: "showServiceRestartPrompt",
+    await vi.waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledWith({
+        type: "showServiceRestartPrompt",
+      });
     });
     sessionRuntime.answerServiceRestartPrompt("terminalOnly");
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     expect(runOpenCodeCliCommand).not.toHaveBeenCalled();
   });
@@ -625,10 +625,15 @@ describe("SessionRuntime (native-only)", () => {
     );
 
     expect(() => sessionRuntime.restart()).not.toThrow();
+    await vi.waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledWith({
+        type: "showServiceRestartPrompt",
+      });
+    });
     sessionRuntime.answerServiceRestartPrompt("restartService");
 
     await vi.waitFor(() => {
-      expect(mockRequestStartOpenCode).toHaveBeenCalled();
+      expect(sessionRuntime.isStartedFlag()).toBe(true);
     });
     expect(runOpenCodeCliCommand).toHaveBeenCalledWith(
       "opencode",
@@ -887,7 +892,7 @@ describe("SessionRuntime (native-only)", () => {
     });
   });
 
-  it("reports openCodeV2 across CLI versions, restarts, and fallbacks", async () => {
+  it("reports OpenCode v2 after start", async () => {
     instanceStore.upsert({
       config: { id: "default" },
       runtime: { terminalKey: "default" },
@@ -895,18 +900,7 @@ describe("SessionRuntime (native-only)", () => {
     });
 
     sessionRuntime = createSessionRuntime();
-    // Route the provider callback back into the runtime so a forced
-    // restart actually relaunches the session, mirroring
-    // TerminalProvider.switchToInstance().
-    mockRequestStartOpenCode.mockImplementation(async () => {
-      await sessionRuntime.startOpenCode();
-    });
-    // The v1 branch assigns a port and polls readiness with real sleeps;
-    // stub the poll loop — it is orthogonal to the openCodeV2 flag.
-    vi.spyOn(sessionRuntime, "pollForHttpReadiness").mockResolvedValue(
-      undefined,
-    );
-
+    vi.spyOn(sessionRuntime, "pollForHttpReadiness").mockResolvedValue(undefined);
     vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
       get: vi.fn((key: string, defaultValue?: unknown) => {
         if (key === "httpTimeout") return 5000;
@@ -915,43 +909,28 @@ describe("SessionRuntime (native-only)", () => {
       update: vi.fn(),
     } as any);
 
-    const { detectOpenCodeMajorVersion, resolveOpenCodeV2Service } =
-      await import("../services/OpenCodeCliCompat");
-    const lastActiveSession = (): { openCodeV2?: boolean } | undefined => {
+    const lastActiveSession = (): { openCodeV2?: boolean; clientKind?: string } | undefined => {
       const sessions = mockPostMessage.mock.calls
-        .map((c) => c[0] as { type?: string; openCodeV2?: boolean })
+        .map((c) => c[0] as { type?: string; openCodeV2?: boolean; clientKind?: string })
         .filter((m) => m?.type === "activeSession");
       return sessions[sessions.length - 1];
     };
-    const restartSession = async (): Promise<void> => {
-      await sessionRuntime.switchToInstance("default", {
-        forceRestart: true,
-      });
-    };
 
-    // OpenCode v2 (major from --version): keymap flag on.
-    vi.mocked(detectOpenCodeMajorVersion).mockResolvedValue(2);
-    vi.mocked(resolveOpenCodeV2Service).mockResolvedValue(undefined);
     await sessionRuntime.startOpenCode();
     expect(lastActiveSession()?.openCodeV2).toBe(true);
-
-    // Restart on OpenCode v1: flag must turn off.
-    vi.mocked(detectOpenCodeMajorVersion).mockResolvedValue(1);
-    await restartSession();
-    expect(lastActiveSession()?.openCodeV2).toBe(false);
-
-    // Version unparseable: the keymap flag stays off (no service-file fallback).
-    vi.mocked(detectOpenCodeMajorVersion).mockResolvedValue(undefined);
-    vi.mocked(resolveOpenCodeV2Service).mockResolvedValue({
-      url: "http://127.0.0.1:4096",
-      port: 4096,
-      auth: "opencode:secret",
-    } as any);
-    await restartSession();
-    expect(lastActiveSession()?.openCodeV2).toBe(false);
+    expect(lastActiveSession()?.clientKind).toBe("typescript");
   });
 
-  it("recovers the keymap flag when the v2 service appears after launch", async () => {
+  it("rejects OpenCode v1 without spawning a terminal", async () => {
+    await startToolSession(1);
+
+    expect(sessionRuntime.isStartedFlag()).toBe(false);
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+      expect.stringContaining("no longer supported"),
+    );
+  });
+
+  it("attaches the v2 service when it appears after launch", async () => {
     vi.useFakeTimers();
     try {
       instanceStore.upsert({
@@ -961,12 +940,7 @@ describe("SessionRuntime (native-only)", () => {
       });
 
       sessionRuntime = createSessionRuntime();
-      mockRequestStartOpenCode.mockImplementation(async () => {
-        await sessionRuntime.startOpenCode();
-      });
-      vi.spyOn(sessionRuntime, "pollForHttpReadiness").mockResolvedValue(
-        undefined,
-      );
+      vi.spyOn(sessionRuntime, "pollForHttpReadiness").mockResolvedValue(undefined);
       vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
         get: vi.fn((key: string, defaultValue?: unknown) => {
           if (key === "httpTimeout") return 5000;
@@ -975,40 +949,20 @@ describe("SessionRuntime (native-only)", () => {
         update: vi.fn(),
       } as any);
 
-      const {
-        detectOpenCodeMajorVersion,
-        detectOpenCodeApiProtocol,
-        resolveOpenCodeV2Service,
-      } = await import("../services/OpenCodeCliCompat");
-      const sessions = () =>
-        mockPostMessage.mock.calls
-          .map((c) => c[0] as { type?: string; openCodeV2?: boolean })
-          .filter((m) => m?.type === "activeSession");
-
-      // Both probes fail before launch (fresh machine: CLI not on the
-      // extension host PATH, no service file yet). The delayed retry then
-      // sees the started TUI report v2. The start path probes the major
-      // twice, so both pre-launch calls stay undefined.
-      vi.mocked(detectOpenCodeMajorVersion)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce(2);
-      vi.mocked(detectOpenCodeApiProtocol).mockResolvedValue("v1");
+      const { resolveOpenCodeV2Service } = await import("../services/OpenCodeCliCompat");
       vi.mocked(resolveOpenCodeV2Service).mockResolvedValue(undefined);
       await sessionRuntime.startOpenCode();
-      expect(sessions().at(-1)?.openCodeV2).toBe(false);
+      expect(sessionRuntime.getApiClient()).toBeUndefined();
 
-      // The TUI starts its background service after launch.
       vi.mocked(resolveOpenCodeV2Service).mockResolvedValue({
         url: "http://127.0.0.1:4096",
         port: 4096,
         auth: "opencode:secret",
       } as any);
 
-      await vi.advanceTimersByTimeAsync(3100);
-
-      // The retry resolved major=2 and re-notified the webview.
-      expect(sessions().at(-1)?.openCodeV2).toBe(true);
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(sessionRuntime.getApiClient()).toBeDefined();
+      expect(sessionRuntime.isOpenCodeV2Active()).toBe(true);
     } finally {
       vi.useRealTimers();
     }

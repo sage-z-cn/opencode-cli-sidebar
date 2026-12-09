@@ -452,6 +452,37 @@ html {
   text-overflow: ellipsis;
 }
 
+.pill-caret {
+  width: 0;
+  height: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0.7;
+}
+
+.client-dropdown {
+  left: 0;
+  right: auto;
+}
+
+.client-check {
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+}
+
+.client-option-note {
+  margin-left: auto;
+  padding-left: 10px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #8a8a8a);
+}
+
+.settings-option[data-client][aria-checked="true"] {
+  font-weight: 600;
+}
+
 .toolbar-controls {
   display: none;
   align-items: center;
@@ -3158,6 +3189,13 @@ body.vscode-high-contrast .oc-ic-d { display: block; }
 .eset-row-text { min-width: 0; }
 .eset-row-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .eset-row-title { font-size: 12.5px; font-weight: 500; color: var(--vscode-foreground, #d4d4d4); }
+.eset-user-only-badge {
+  padding: 1px 5px; border-radius: 3px; font-size: 10px;
+  color: var(--vscode-badge-foreground, #fff);
+  background: var(--vscode-badge-background, #4d4d4d);
+}
+.eset-row.is-user-only-disabled .eset-control { opacity: 0.55; }
+.eset-row.hidden { display: none; }
 .eset-row-desc {
   margin-top: 2px; font-size: 11px; line-height: 1.45;
   color: var(--vscode-descriptionForeground, #8a8a8a); overflow-wrap: anywhere;

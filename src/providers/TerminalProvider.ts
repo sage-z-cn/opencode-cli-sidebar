@@ -25,6 +25,8 @@ import { isOhMyOpenCodeSlimAvailable } from "../services/openCodeConfigPath";
 import {
   FocusIndicatorMode,
   HostMessage,
+  OpenCodeClientKind,
+  OpenCodeClientState,
   OpenCodeUpdateStep,
   OpenCodeUpdateUiStatus,
   ServiceRestartPromptAction,
@@ -39,6 +41,15 @@ import {
 } from "../services/aiTools/OpenCodeToolOperator";
 import type { IdeContextServer } from "../services/ideContext/IdeContextServer";
 import { MessageRouter, MessageRouterProviderBridge } from "./MessageRouter";
+import {
+  getConfiguredClientKind,
+  probeOpenCodeClientsInShell,
+  resolveOpenCodeClient,
+} from "../services/OpenCodeClientResolver";
+import {
+  peekOpenCodeVersion,
+  resolveOpenCodeV2Service,
+} from "../services/OpenCodeCliCompat";
 import { SessionRuntime, type ServiceRestartPolicy } from "./SessionRuntime";
 import {
   toReferencePath,
@@ -217,6 +228,8 @@ export class TerminalProvider
       requestExtensionSettingsData: () => this.requestExtensionSettingsData(),
       updateExtensionSetting: (key, value, scope) =>
         this.updateExtensionSetting(key, value, scope),
+      selectOpenCodeClient: (client) => this.selectOpenCodeClient(client),
+      requestOpenCodeClientState: () => this.postOpenCodeClientState(),
       resetExtensionSetting: (key, scope) =>
         this.resetExtensionSetting(key, scope),
       // The gate is owned by ExtensionLifecycle, which also registers the
@@ -620,10 +633,152 @@ export class TerminalProvider
         ok: true,
         key,
       });
+      if (key === "opencode.client") {
+        await this.applyClientSelection(
+          getConfiguredClientKind(),
+          "extension settings",
+        );
+      } else if (key === "opencode.nativeCommandPath") {
+        await this.postOpenCodeClientState();
+      }
       await this.requestExtensionSettingsData();
     } catch (error) {
       this.postExtensionSettingsFailure("update", key, scope, error);
     }
+  }
+
+  /** Toolbar dropdown: persist the client and restart the running session. */
+  public async selectOpenCodeClient(
+    client: OpenCodeClientKind,
+  ): Promise<void> {
+    if (client !== "typescript" && client !== "rust") {
+      return;
+    }
+    if (getConfiguredClientKind() === client) {
+      await this.postOpenCodeClientState();
+      return;
+    }
+    try {
+      const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
+      const scope: ExtensionSettingsScope =
+        config.inspect("opencode.client")?.workspaceValue !== undefined
+          ? "workspace"
+          : "user";
+      await this.extensionSettingsService.update("opencode.client", client, scope);
+    } catch (error) {
+      this.logger.warn(
+        `[TerminalProvider] could not save OpenCode client: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      await this.postOpenCodeClientState();
+      return;
+    }
+    await this.applyClientSelection(client, "toolbar");
+    await this.requestExtensionSettingsData();
+  }
+
+  private async applyClientSelection(
+    client: OpenCodeClientKind,
+    source: string,
+  ): Promise<void> {
+    try {
+      if (
+        this.sessionRuntime.isStartedFlag() ||
+        this.sessionRuntime.isStartingSession()
+      ) {
+        this.logger.info(
+          `[TerminalProvider] switching OpenCode client to ${client} (${source})`,
+        );
+        await this.sessionRuntime.restartAndWait("never");
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[TerminalProvider] client switch restart failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    await this.postOpenCodeClientState();
+  }
+
+  /** Computes and pushes the client selection state for the toolbar. */
+  public async postOpenCodeClientState(): Promise<void> {
+    const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
+    const selected = getConfiguredClientKind(config);
+    const resolved = resolveOpenCodeClient(config);
+    const probes = await probeOpenCodeClientsInShell(config);
+    const started = this.sessionRuntime.isStartedFlag();
+    const effective = started
+      ? this.sessionRuntime.getActiveClientKind()
+      : selected;
+
+    let serverVersion: string | undefined;
+    try {
+      serverVersion = (await resolveOpenCodeV2Service(resolved.binary))?.version;
+    } catch {
+      serverVersion = undefined;
+    }
+
+    const typescriptBinary = (
+      config.get<string>("opencode.commandPath", "opencode") || "opencode"
+    ).trim();
+    const detected = {
+      typescript:
+        probes.typescript.detected ||
+        Boolean(peekOpenCodeVersion(typescriptBinary)) ||
+        (started && effective === "typescript"),
+      rust: probes.rust.detected || (started && effective === "rust"),
+    };
+    const clientVersion =
+      effective === "rust" ? probes.rust.version : probes.typescript.version;
+    this.logger.info(
+      `[OpenCodeClient] probe typescript=${probes.typescript.detected ? probes.typescript.version ?? "yes" : `no (${probes.typescript.error ?? "unknown"})`} rust=${probes.rust.detected ? probes.rust.version ?? "yes" : `no (${probes.rust.error ?? "unknown"})`} effective=${effective}`,
+    );
+
+    const state: OpenCodeClientState = {
+      selected,
+      effective,
+      detected,
+      versions: {
+        client: clientVersion,
+        server: serverVersion,
+      },
+      restartRequired: started && effective !== selected,
+    };
+    this.postWebviewMessage({ type: "openCodeClientState", state });
+    this.syncVersionPill(effective, clientVersion);
+  }
+
+  /**
+   * Keeps the toolbar version pill on the client that is actually running.
+   * The update flow only manages the TypeScript CLI, so a running Native
+   * client switches the pill to idle and shows its own version.
+   */
+  private syncVersionPill(
+    kind: OpenCodeClientKind,
+    version: string | undefined,
+  ): void {
+    if (!version) {
+      return;
+    }
+    if (kind !== "rust" && this.updateUi.state !== "idle") {
+      return;
+    }
+    if (
+      this.updateUi.state === "idle" &&
+      this.updateUi.installedVersion === version &&
+      this.updateUi.currentVersion === version
+    ) {
+      return;
+    }
+    this.updateUi = {
+      state: "idle",
+      step: "",
+      installedVersion: version,
+      currentVersion: version,
+    };
+    this.postUpdateUiStatus(this.currentUpdateUiSnapshot());
   }
 
   /** Clears one layer's value so the setting falls back to the next layer. */
@@ -829,6 +984,9 @@ export class TerminalProvider
    * moved past idle so it can never clobber a real check result.
    */
   public async refreshOpenCodeLocalVersion(): Promise<void> {
+    if (getConfiguredClientKind() === "rust") {
+      return;
+    }
     const version = await this.opencodeUpdateService?.probeLocalVersion();
     if (!version || this.updateUi.state !== "idle") return;
     this.updateUi = {
@@ -1885,12 +2043,14 @@ export class TerminalProvider
     webview.postMessage({
       type: "activeSession",
       backend: "native" as TerminalBackendType,
+      clientKind: this.sessionRuntime.getActiveClientKind(),
       openCodeV2: this.sessionRuntime.isOpenCodeV2Active(),
       hasOhMyOpenCodeSlim: isOhMyOpenCodeSlimAvailable(),
     });
 
-    // Session switches re-sync the self-update pill.
+    // Session switches re-sync the self-update pill and client state.
     this.postUpdateUiStatus(this.currentUpdateUiSnapshot());
+    void this.postOpenCodeClientState();
   }
 
   private postTerminalConfig(): void {

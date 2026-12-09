@@ -13,6 +13,9 @@ import {
 } from "../extension-settings";
 
 export interface MessageHandlerCallbacks {
+  onOpenCodeClientState: (
+    message: Extract<HostMessage, { type: "openCodeClientState" }>,
+  ) => void;
   onActiveSession: (
     message: Extract<HostMessage, { type: "activeSession" }>,
   ) => void;
@@ -216,6 +219,10 @@ export function createMessageHandler(
 
         case "activeSession":
           callbacks.onActiveSession(message);
+          break;
+
+        case "openCodeClientState":
+          callbacks.onOpenCodeClientState(message);
           break;
 
         case "showServiceRestartPrompt":

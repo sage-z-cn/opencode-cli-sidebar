@@ -14,7 +14,10 @@ const SETTINGS_SECTION = "opencode-cli-sidebar";
  */
 export class ExtensionSettingError extends Error {}
 
-export type ExtensionSettingSpec =
+type ExtensionSettingSpecBase = { userOnly?: boolean };
+
+export type ExtensionSettingSpec = ExtensionSettingSpecBase &
+  (
   | { type: "string"; default: string }
   | { type: "boolean"; default: boolean }
   | { type: "number"; default: number; min?: number; max?: number }
@@ -23,7 +26,8 @@ export type ExtensionSettingSpec =
       type: "stringArray";
       default: readonly string[];
       values?: readonly string[];
-    };
+    }
+  );
 
 /**
  * Settings the in-webview extension settings dialog may read and write,
@@ -61,7 +65,16 @@ export const EXTENSION_SETTINGS_CATALOG: Readonly<
   autoShareContext: { type: "boolean", default: true },
   "startup.coordinate": { type: "boolean", default: true },
   "opencode.continueLastSession": { type: "boolean", default: true },
+  "opencode.client": {
+    type: "enum",
+    default: "typescript",
+    values: ["typescript", "rust"],
+  },
   "opencode.commandPath": { type: "string", default: "opencode" },
+  "opencode.nativeCommandPath": {
+    type: "string",
+    default: "opencode-native",
+  },
   "opencode.args": { type: "stringArray", default: [] },
   shellPath: { type: "string", default: "" },
   shellArgs: { type: "stringArray", default: [] },
@@ -239,6 +252,11 @@ export class ExtensionSettingsService {
     scope: ExtensionSettingsScope,
   ): Promise<void> {
     const spec = requireSpec(key);
+    if (spec.userOnly && scope !== "user") {
+      throw new ExtensionSettingError(
+        vscode.l10n.t("This setting can only be saved in user settings."),
+      );
+    }
     const normalized = normalizeExtensionSettingValue(spec, value);
     const target = resolveTarget(scope);
     await vscode.workspace
@@ -251,7 +269,12 @@ export class ExtensionSettingsService {
     key: string,
     scope: ExtensionSettingsScope,
   ): Promise<void> {
-    requireSpec(key);
+    const spec = requireSpec(key);
+    if (spec.userOnly && scope !== "user") {
+      throw new ExtensionSettingError(
+        vscode.l10n.t("This setting can only be saved in user settings."),
+      );
+    }
     const target = resolveTarget(scope);
     await vscode.workspace
       .getConfiguration(SETTINGS_SECTION)

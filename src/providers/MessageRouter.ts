@@ -21,6 +21,7 @@ import {
 import type {
   CliInstallPromptAction,
   ExtensionSettingsScope,
+  OpenCodeClientKind,
   ServiceRestartPromptAction,
   TerminalBackendType,
 } from "../types";
@@ -97,6 +98,8 @@ export interface MessageRouterProviderBridge {
     key: string,
     scope: ExtensionSettingsScope,
   ): Promise<void>;
+  selectOpenCodeClient(client: OpenCodeClientKind): Promise<void>;
+  requestOpenCodeClientState(): Promise<void>;
   skipPreStartSync?: () => boolean;
   skipMagpieWait?: () => boolean;
 }
@@ -199,6 +202,14 @@ export class MessageRouter {
         break;
       case "updateFontSize":
         await this.handleUpdateFontSize(message.fontSize);
+        break;
+      case "selectOpenCodeClient":
+        if (message.client === "typescript" || message.client === "rust") {
+          await this.provider.selectOpenCodeClient(message.client);
+        }
+        break;
+      case "requestOpenCodeClientState":
+        await this.provider.requestOpenCodeClientState();
         break;
       case "saveKeybind":
         if (typeof message.id === "string" && Array.isArray(message.chords)) {

@@ -4,6 +4,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 import { ICONS, icon } from "../shared/icons";
 import { t } from "../shared/i18n/core";
 import {
+  setupClientMenu,
   setupFontSizeMenu,
   setupReloadButton,
   setupSettingsButton,
@@ -43,6 +44,9 @@ function buildTitleKeys(): Record<string, string> {
     openCodeUpdate: t("Install OpenCode"),
     checkOpenCodeUpdates: t("Check for OpenCode Updates"),
     davOpenPanel: t("OpenCode config sync"),
+    openCodeClient: t("OpenCode client"),
+    openCodeClientTypescript: t("OpenCode"),
+    openCodeClientRust: t("OpenCode Native"),
   };
 }
 
@@ -103,6 +107,7 @@ export function Toolbar({ getHandle }: ToolbarProps): React.ReactElement {
       setupReloadButton();
       setupFontSizeMenu(getTerminal, getFitAddon);
       setupSettingsButton();
+      setupClientMenu();
     });
 
     const onClick = (id: string, handler: () => void): void => {

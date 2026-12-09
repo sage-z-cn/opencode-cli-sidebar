@@ -47,6 +47,8 @@ interface SettingDef {
   max?: number;
   options?: EnumOption[];
   severities?: EnumOption[];
+  /** Application-scoped setting: only the user layer can be edited. */
+  userOnly?: boolean;
 }
 
 interface GroupDef {
@@ -134,6 +136,28 @@ const GROUPS: GroupDef[] = [
       "When OpenCode starts, the command it runs, and the shell behind the terminal.",
     settings: [
       {
+        key: "opencode.client",
+        kind: "enum",
+        label: "Client",
+        desc: "OpenCode client used by the sidebar. Switching restarts the terminal. OpenCode Native requires opencode-native to be installed.",
+        options: [
+          { value: "typescript", label: "OpenCode" },
+          { value: "rust", label: "OpenCode Native" },
+        ],
+      },
+      {
+        key: "opencode.commandPath",
+        kind: "string",
+        label: "OpenCode command",
+        desc: "Command or path used to launch the TypeScript CLI. Takes effect the next time a session starts.",
+      },
+      {
+        key: "opencode.nativeCommandPath",
+        kind: "string",
+        label: "OpenCode Native command",
+        desc: "Command or path used to launch opencode-native. Only used when OpenCode Native is selected.",
+      },
+      {
         key: "startup.coordinate",
         kind: "boolean",
         label: "Coordinate startup across windows",
@@ -150,12 +174,6 @@ const GROUPS: GroupDef[] = [
         kind: "boolean",
         label: "Share editor context",
         desc: "Share open files and selections with OpenCode. Takes effect the next time a session starts.",
-      },
-      {
-        key: "opencode.commandPath",
-        kind: "string",
-        label: "OpenCode command",
-        desc: "Command or path used to launch the OpenCode CLI. Takes effect the next time a session starts.",
       },
       {
         key: "opencode.args",
@@ -451,10 +469,15 @@ function rowHtml(def: SettingDef): string {
         <button type="button" class="eset-reset hidden" data-eset-reset="${escapeHtml(def.key)}" title="${escapeHtml(tr("Reset to the default"))}">${escapeHtml(tr("Reset"))}</button>
       </div>`
       : "";
-  return `<div class="eset-row${stacked}" data-eset-row="${escapeHtml(def.key)}" role="group" aria-labelledby="${labelId(def.key)}">
+  const userOnlyAttr = def.userOnly ? ' data-eset-user-only="true"' : "";
+  const badge = def.userOnly
+    ? `<span class="eset-user-only-badge">${escapeHtml(tr("User setting"))}</span>`
+    : "";
+  return `<div class="eset-row${stacked}" data-eset-row="${escapeHtml(def.key)}"${userOnlyAttr} role="group" aria-labelledby="${labelId(def.key)}">
     <div class="eset-row-text">
       <div class="eset-row-head">
         ${title}
+        ${badge}
       </div>
       ${def.desc ? `<div class="eset-row-desc">${escapeHtml(tr(def.desc))}</div>` : ""}
       <div class="eset-row-layer hidden" data-eset-layer>
@@ -604,6 +627,17 @@ function applyRowValue(def: SettingDef): void {
 
 function applyAllValues(): void {
   ALL_SETTINGS.forEach(applyRowValue);
+  syncClientRows();
+}
+
+/** Shows only the command row that belongs to the selected client. */
+function syncClientRows(client?: string): void {
+  const selected =
+    client ??
+    asString(effectiveValue(SETTINGS_BY_KEY.get("opencode.client")!));
+  const native = selected === "rust";
+  rowFor("opencode.commandPath")?.classList.toggle("hidden", native);
+  rowFor("opencode.nativeCommandPath")?.classList.toggle("hidden", !native);
 }
 
 function renderScope(): void {
@@ -623,6 +657,23 @@ function renderScope(): void {
       btn.disabled = disabled;
     });
   el("eset-scope-note")?.classList.toggle("hidden", !known || hasWorkspace);
+  syncUserOnlyRows();
+}
+
+function syncUserOnlyRows(): void {
+  const disabled = state.scope === "workspace";
+  document
+    .querySelectorAll<HTMLElement>('[data-eset-user-only="true"]')
+    .forEach((row) => {
+      row.classList.toggle("is-user-only-disabled", disabled);
+      row
+        .querySelectorAll<
+          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        >("input, select, textarea")
+        .forEach((control) => {
+          control.disabled = disabled;
+        });
+    });
 }
 
 function setStatus(kind: "ok" | "error" | "idle", text: string): void {
@@ -742,7 +793,11 @@ function onControlChange(target: HTMLElement): void {
     return;
   }
   if (def.kind === "enum") {
-    commit(def, (target as HTMLSelectElement).value);
+    const value = (target as HTMLSelectElement).value;
+    if (def.key === "opencode.client") {
+      syncClientRows(value);
+    }
+    commit(def, value);
     return;
   }
   if (def.kind === "number") {

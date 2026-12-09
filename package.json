@@ -307,10 +307,28 @@
           ],
           "description": "%configuration.opencode-cli-sidebar.codeActionSeverities.description%"
         },
+        "opencode-cli-sidebar.opencode.client": {
+          "type": "string",
+          "enum": [
+            "typescript",
+            "rust"
+          ],
+          "enumDescriptions": [
+            "%configuration.opencode-cli-sidebar.opencode.client.typescript%",
+            "%configuration.opencode-cli-sidebar.opencode.client.rust%"
+          ],
+          "default": "typescript",
+          "description": "%configuration.opencode-cli-sidebar.opencode.client.description%"
+        },
         "opencode-cli-sidebar.opencode.commandPath": {
           "type": "string",
           "default": "opencode",
           "description": "%configuration.opencode-cli-sidebar.opencode.commandPath.description%"
+        },
+        "opencode-cli-sidebar.opencode.nativeCommandPath": {
+          "type": "string",
+          "default": "opencode-native",
+          "description": "%configuration.opencode-cli-sidebar.opencode.nativeCommandPath.description%"
         },
         "opencode-cli-sidebar.opencode.args": {
           "type": "array",

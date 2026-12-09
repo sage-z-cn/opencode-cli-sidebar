@@ -191,6 +191,14 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     def: true,
   },
   {
+    id: "prompt.hints",
+    group: "input",
+    title: l10n.t("Shortcut hints"),
+    desc: l10n.t("Show agent and command shortcut hints under the prompt input"),
+    type: "boolean",
+    def: true,
+  },
+  {
     id: "leader.timeout",
     group: "input",
     title: l10n.t("Leader timeout"),
@@ -337,6 +345,28 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     options: [
       { value: "prompt", label: l10n.t("Prompt") },
       { value: "autoaccept", label: l10n.t("Auto-accept") },
+    ],
+  },
+
+  {
+    id: "session.footer_cost",
+    group: "session",
+    title: l10n.t("Session cost in footer"),
+    desc: l10n.t("OpenCode Native only. Show the session cost in the quiet footer"),
+    type: "boolean",
+    def: false,
+  },
+  {
+    id: "session.context_ring",
+    group: "session",
+    title: l10n.t("Context ring"),
+    desc: l10n.t("OpenCode Native only. How the footer's context ring is drawn"),
+    type: "enum",
+    def: "quarters",
+    options: [
+      { value: "quarters", label: l10n.t("Quarters") },
+      { value: "slices", label: l10n.t("Slices") },
+      { value: "pixels", label: l10n.t("Pixels") },
     ],
   },
 

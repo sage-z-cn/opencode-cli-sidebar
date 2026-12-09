@@ -11,6 +11,7 @@ import {
   streamOpenCodeCliCommand,
   type OpenCodeCliStreamOptions,
 } from "./OpenCodeCliCompat";
+import { getConfiguredClientKind } from "./OpenCodeClientResolver";
 import {
   detectInstallMethod,
   detectNvmWindows,
@@ -348,6 +349,12 @@ export class OpenCodeUpdateService implements vscode.Disposable {
     options: { manual?: boolean } = {},
   ): Promise<OpenCodeUpdateCheckResult> {
     const manual = options.manual === true;
+    if (getConfiguredClientKind() === "rust") {
+      if (this.currentState !== "disabled") {
+        this.setStatus("disabled");
+      }
+      return { ok: true, state: "disabled" };
+    }
     if (this.currentState === "updating") {
       // A check must never clobber an in-flight update pipeline.
       this.logger.debug(
@@ -438,6 +445,9 @@ export class OpenCodeUpdateService implements vscode.Disposable {
    * disk state another window may just have written.
    */
   public async probeLocalVersion(fresh = false): Promise<string | undefined> {
+    if (getConfiguredClientKind() === "rust") {
+      return undefined;
+    }
     if (fresh) {
       resetOpenCodeCliVersionCaches();
     }

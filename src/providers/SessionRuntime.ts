@@ -10,6 +10,7 @@ import { OutputChannelService } from "../services/OutputChannelService";
 import { InstanceId, InstanceStore } from "../services/InstanceStore";
 import { isOhMyOpenCodeSlimAvailable } from "../services/openCodeConfigPath";
 import {
+  OpenCodeClientKind,
   ServiceRestartPromptAction,
   TerminalBackendType,
 } from "../types";
@@ -20,13 +21,16 @@ import {
 import { TerminalManager } from "../terminals/TerminalManager";
 import {
   detectOpenCodeMajorVersion,
-  detectOpenCodeApiProtocol,
   resolveOpenCodeV2Service,
   extractCliBinary,
   commandBypassesSharedService,
   runOpenCodeCliCommand,
-  type OpenCodeApiProtocol,
 } from "../services/OpenCodeCliCompat";
+import {
+  getConfiguredClientKind,
+  probeOpenCodeClientsInShell,
+  resolveOpenCodeClient,
+} from "../services/OpenCodeClientResolver";
 import { TerminalBackendRegistry } from "../services/terminalBackends";
 import type { IdeContextServer } from "../services/ideContext/IdeContextServer";
 import type {
@@ -47,7 +51,7 @@ interface StartupWorkspaceResolution {
  * - "always": restart the service without asking (restart-after-update,
  *   where the updated binary requires a fresh service).
  */
-export type ServiceRestartPolicy = "prompt" | "always";
+export type ServiceRestartPolicy = "prompt" | "always" | "never";
 
 interface SessionRuntimeCallbacks {
   postMessage: (message: unknown) => void;
@@ -87,6 +91,10 @@ export class SessionRuntime {
    * drift the decision away from what actually runs.
    */
   private activeLaunchCommand?: string;
+  private activeClientKind: OpenCodeClientKind = "typescript";
+  /** Single-flight start queue; state transitions never overlap. */
+  private lifecycle: Promise<unknown> = Promise.resolve();
+  private pendingStart?: Promise<SessionState | undefined>;
   private openCodeCliMajor: number | undefined;
   private openCodeMajorRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private session?: SessionState;
@@ -101,7 +109,7 @@ export class SessionRuntime {
     private readonly terminalManager: TerminalManager,
     _captureManager: OutputCaptureManager,
     _openCodeApiClient: OpenCodeApiClient | undefined,
-    private readonly portManager: PortManager,
+    _portManager: PortManager,
     private readonly backendRegistry: TerminalBackendRegistry,
     private readonly instanceStore: InstanceStore | undefined,
     private readonly logger: OutputChannelService,
@@ -157,6 +165,11 @@ export class SessionRuntime {
     return this.isStarting;
   }
 
+  /** Client flavor the running session actually launched with. */
+  public getActiveClientKind(): OpenCodeClientKind {
+    return this.activeClientKind;
+  }
+
   public getApiClient(): OpenCodeApiClient | undefined {
     return this.apiClient;
   }
@@ -186,7 +199,28 @@ export class SessionRuntime {
   }
 
   public async startOpenCode(): Promise<void> {
-    await this.startDefaultSession();
+    if (this.pendingStart) {
+      await this.pendingStart;
+      return;
+    }
+    const run = this.enqueue(() => this.startDefaultSession());
+    this.pendingStart = run;
+    try {
+      await run;
+    } finally {
+      if (this.pendingStart === run) {
+        this.pendingStart = undefined;
+      }
+    }
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.lifecycle.then(task, task);
+    this.lifecycle = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   public async switchToInstance(
@@ -199,8 +233,6 @@ export class SessionRuntime {
     }
 
     this.disposeListeners();
-    this.portManager.releaseTerminalPorts(this.activeInstanceId);
-    this.portManager.releaseTerminalPorts(instanceId);
     this.resetState(false);
     this.activeInstanceId = instanceId;
 
@@ -212,58 +244,32 @@ export class SessionRuntime {
 
     if (existingTerminal && !forceRestart) {
       this.isStarted = true;
-      // Re-detect the CLI major so the keymap flag reflects the binary
-      // actually in use (cached per binary, so this is cheap after launch).
-      const command = this.resolveActiveLaunchCommand();
-      this.openCodeCliMajor = await this.resolveOpenCodeMajorForKeymap(
-        command,
-      );
+      this.openCodeCliMajor = 2;
+      this.activeClientKind = getConfiguredClientKind();
       this.reconnectListeners();
       this.syncActiveInstance(instanceId);
 
       const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
-      if (existingTerminal.port) {
-        const httpTimeout = config.get<number>("httpTimeout", 5000);
-        // OpenCode v1 requires x-opencode-directory on instance-scoped
-        // routes (/tui/append-prompt, /session/*). Resolve the workspace path
-        // from the now-active instance so the client sends the right one.
-        const directory = this.resolveStartupWorkspacePath().workspacePath;
-        const apiProtocol = await detectOpenCodeApiProtocol(command);
-        if (apiProtocol === "v2") {
-          const v2Service = await resolveOpenCodeV2Service(command);
-          this.apiClient = v2Service
-            ? OpenCodeApiClient.fromV2Service(v2Service, {
-                maxRetries: 10,
-                baseDelay: 200,
-                timeoutMs: httpTimeout,
-                directory,
-              })
-            : undefined;
-          this.translationConnection = v2Service
-            ? {
-                protocol: "v2",
-                baseUrl: v2Service.url,
-                password: v2Service.password,
-                directory,
-              }
-            : undefined;
-        } else {
-          this.apiClient = new OpenCodeApiClient(
-            existingTerminal.port,
-            10,
-            200,
-            httpTimeout,
-            directory,
-          );
-          this.translationConnection = {
-            protocol: "v1",
-            baseUrl: `http://localhost:${existingTerminal.port}`,
-            directory,
-          };
-        }
-        if (this.apiClient) {
-          await this.pollForHttpReadiness();
-        }
+      const httpTimeout = config.get<number>("httpTimeout", 5000);
+      const directory = this.resolveStartupWorkspacePath().workspacePath;
+      const command = this.resolveActiveLaunchCommand();
+      const v2Service = await resolveOpenCodeV2Service(command);
+      if (v2Service) {
+        this.apiClient = OpenCodeApiClient.fromV2Service(v2Service, {
+          maxRetries: 10,
+          baseDelay: 200,
+          timeoutMs: httpTimeout,
+          directory,
+        });
+        this.translationConnection = {
+          protocol: "v2",
+          baseUrl: v2Service.url,
+          password: v2Service.password,
+          directory,
+        };
+        await this.pollForHttpReadiness();
+      } else {
+        this.scheduleOpenCodeV2Attach(command);
       }
 
       if (this.lastKnownCols && this.lastKnownRows) {
@@ -303,20 +309,26 @@ export class SessionRuntime {
 
       const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
       const httpTimeout = config.get<number>("httpTimeout", 5000);
-
       const { workspacePath } = this.resolveStartupWorkspacePath();
 
-      const commandPath = config.get<string>(
-        "opencode.commandPath",
-        "opencode",
-      );
+      const client = resolveOpenCodeClient(config);
       const opencodeArgs = config.get<string[]>("opencode.args", []);
       const continueLastSession = config.get<boolean>(
         "opencode.continueLastSession",
         true,
       );
-      let command = this.opencodeOperator.getLaunchCommand({
-        commandPath,
+      if (opencodeArgs.some((arg) => arg === "--port" || arg.startsWith("--port="))) {
+        this.isStarting = false;
+        void vscode.window.showErrorMessage(
+          l10n.t(
+            "OpenCode v2 does not accept --port. Remove it from the OpenCode launch arguments.",
+          ),
+        );
+        return;
+      }
+
+      const command = this.opencodeOperator.getLaunchCommand({
+        commandPath: client.binary,
         args: opencodeArgs,
         continueLastSession,
       });
@@ -329,7 +341,55 @@ export class SessionRuntime {
         );
         return;
       }
+
+      let v2Service: Awaited<ReturnType<typeof resolveOpenCodeV2Service>>;
+      try {
+        v2Service = await resolveOpenCodeV2Service(command);
+      } catch (error) {
+        this.logger.debug(
+          `[SessionRuntime] v2 service probe failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        v2Service = undefined;
+      }
+
+      let major =
+        client.kind === "rust"
+          ? 2
+          : ((await detectOpenCodeMajorVersion(command)) ?? (v2Service ? 2 : undefined));
+      if (client.kind === "typescript" && major === undefined && !v2Service) {
+        const probes = await probeOpenCodeClientsInShell(config);
+        const version = probes.typescript.version;
+        const parsed = version ? Number(version.split(".")[0]) : undefined;
+        if (parsed !== undefined && Number.isFinite(parsed) && parsed > 0) {
+          major = parsed;
+        }
+      }
+      if (client.kind === "typescript" && major !== undefined && major < 2) {
+        this.isStarting = false;
+        void vscode.window.showErrorMessage(
+          l10n.t(
+            "OpenCode v1 is no longer supported. Upgrade OpenCode to v2 to use this extension.",
+          ),
+        );
+        return;
+      }
+      if (client.kind === "typescript" && major === undefined && !v2Service) {
+        this.isStarting = false;
+        void vscode.window.showErrorMessage(
+          l10n.t(
+            "Could not verify an OpenCode v2 installation. Upgrade OpenCode and try again.",
+          ),
+        );
+        return;
+      }
+
+      this.activeClientKind = client.kind;
       this.activeLaunchCommand = command;
+      this.logger.info(
+        `[SessionRuntime] launch client=${client.kind} binary=${JSON.stringify(client.binary)}`,
+      );
+      this.openCodeCliMajor = 2;
+      const port = v2Service?.port;
 
       let nativeLaunchPlan: BackendLaunchPlan | undefined;
       if (this.nativeTerminalManager) {
@@ -343,84 +403,8 @@ export class SessionRuntime {
         );
       }
 
-      let port: number | undefined;
-      let openCodeCliMajor: number | undefined;
-      let apiProtocol: OpenCodeApiProtocol | undefined;
-      let v2Service: Awaited<ReturnType<typeof resolveOpenCodeV2Service>>;
-      // Keymap flag: resolve the CLI major for OpenCode (cached per binary;
-      // falls back to the v2 service file).
-      this.openCodeCliMajor = await this.resolveOpenCodeMajorForKeymap(command);
-      if (command) {
-        // OpenCode v1 hosts HTTP on `--port=N`. OpenCode v2 rejects `--port`
-        // on the TUI and talks to a background service instead.
-        openCodeCliMajor =
-          this.openCodeCliMajor ??
-          (await detectOpenCodeMajorVersion(command));
-        this.openCodeCliMajor = openCodeCliMajor;
-        apiProtocol =
-          openCodeCliMajor !== undefined
-            ? openCodeCliMajor >= 2
-              ? "v2"
-              : "v1"
-            : await detectOpenCodeApiProtocol(command);
-
-        try {
-          if (apiProtocol === "v2") {
-            v2Service = await resolveOpenCodeV2Service(command);
-            port = v2Service?.port;
-            if (v2Service) {
-              // A live v2 background service is proof of v2 even when the
-              // --version probe failed — record it for the keymap flag.
-              this.openCodeCliMajor = 2;
-              this.logger.info(
-                `[TerminalProvider] Using OpenCode v2 service ${v2Service.url} (port ${v2Service.port})`,
-              );
-            } else {
-              this.logger.warn(
-                "[TerminalProvider] OpenCode v2 detected but the background service is not up yet",
-              );
-            }
-          } else {
-            port = this.portManager.assignPortToTerminal(this.activeInstanceId);
-            this.logger.info(
-              `[TerminalProvider] Assigned port ${port} to terminal ${this.activeInstanceId}`,
-            );
-            // OpenCode v1 reads the HTTP port from `--port=N` and no longer
-            // honours the legacy `_EXTENSION_OPENCODE_PORT` env var. Append the
-            // arg here so the spawned process actually binds the port we will
-            // poll below. Without this, pollForHttpReadiness never succeeds and
-            // auto-context sharing silently never fires.
-            const portArg = this.opencodeOperator.buildPortArg(port, {
-              cliMajorVersion: openCodeCliMajor,
-            });
-            if (portArg) {
-              command = `${command} ${portArg}`;
-              this.logger.info(
-                `[TerminalProvider] Appended HTTP port arg: ${portArg}`,
-              );
-            }
-          }
-        } catch (error) {
-          this.translationConnection = undefined;
-          this.logger.error(
-            `[TerminalProvider] Failed to assign port: ${error instanceof Error ? error.message : String(error)}`,
-          );
-          vscode.window.showWarningMessage(
-            l10n.t("Failed to assign port for OpenCode HTTP API. Running without HTTP features."),
-          );
-        }
-      }
-
-      // Start the editor-context WS server BEFORE spawning OpenCode so the
-      // `~/.claude/ide/<port>.lock` file exists when OpenCode TUI's editor.ts
-      // polls for it. If Claude Code's extension is already serving the WS,
-      // start() detects the lock file and defers (returns started=false).
-      // Failures are swallowed: OpenCode should still launch, just without
-      // live editor context.
       if (this.ideContextServer) {
-        const autoShareContext = vscode.workspace
-          .getConfiguration("opencode-cli-sidebar")
-          .get<boolean>("autoShareContext", true);
+        const autoShareContext = config.get<boolean>("autoShareContext", true);
         if (!autoShareContext) {
           this.logger.info(
             "[TerminalProvider] Editor context WS disabled by autoShareContext setting",
@@ -430,24 +414,15 @@ export class SessionRuntime {
         }
       }
 
-      // Multiple VS Code windows restore at once and would otherwise each
-      // spawn a contender for the same fixed service port. Only v2 has a
-      // shared service; v1 binds its own port per window and needs no gate.
-      //
-      // Only the first launch of this window runs the pre-launch config sync:
-      // restart and instance switching reuse this path, and rewriting cli.json
-      // while a TUI already reads it would race that process's own write.
       const firstLaunch = !this.hasLaunchedOnce;
       this.hasLaunchedOnce = true;
       if (this.launchGate) {
-        let outcome: StartupGateOutcome | "v1" = "v1";
-        if (apiProtocol === "v2" && this.launchGate.beforeStart) {
+        let outcome: StartupGateOutcome = "skipped";
+        if (this.launchGate.beforeStart) {
           outcome = await this.launchGate.beforeStart();
           this.logger.info(`[TerminalProvider] OpenCode startup gate: ${outcome}`);
         }
         if (firstLaunch) {
-          // Never throws and never outlives its own budget: a failed or skipped
-          // sync must not block the launch.
           await this.launchGate.beforeOpenCodeStart(outcome);
         }
         if (this.launchGate.beforeSpawn) {
@@ -466,12 +441,7 @@ export class SessionRuntime {
       this.terminalManager.createTerminal(
         this.activeInstanceId,
         command,
-        port
-          ? {
-              _EXTENSION_OPENCODE_PORT: port.toString(),
-              OPENCODE_CALLER: "vscode",
-            }
-          : {},
+        { OPENCODE_CALLER: "vscode" },
         port,
         this.lastKnownCols || undefined,
         this.lastKnownRows || undefined,
@@ -533,55 +503,30 @@ export class SessionRuntime {
 
       this.notifyActiveSession();
 
-      // A fresh process reloaded cli.json; pending plugin version pins
-      // in the settings UI are now active.
       this.callbacks.postMessage({ type: "openCodeSessionStarted" });
 
-      // The v2 background service only exists after the TUI has started.
-      // When the pre-launch probes failed (e.g. the CLI is not on the
-      // extension host PATH and no service file existed yet), retry once
-      // the terminal has been up for a while and re-notify if we can then
-      // resolve the major — otherwise the keymap button never appears.
-      if (command && this.openCodeCliMajor === undefined) {
-        this.scheduleOpenCodeMajorRetry(command);
+      if (!v2Service) {
+        this.scheduleOpenCodeV2Attach(command);
       }
 
-      if (port) {
-        if (v2Service) {
-          this.apiClient = OpenCodeApiClient.fromV2Service(v2Service, {
-            maxRetries: 10,
-            baseDelay: 200,
-            timeoutMs: httpTimeout,
-            directory: workspacePath,
-          });
-          this.translationConnection = {
-            protocol: "v2",
-            baseUrl: v2Service.url,
-            password: v2Service.password,
-            directory: workspacePath,
-          };
-        } else {
-          // Pass the resolved workspace path so the client can emit
-          // x-opencode-directory on instance-scoped routes. Required by
-          // OpenCode v1 WorkspaceRoutingMiddleware.
-          this.apiClient = new OpenCodeApiClient(
-            port,
-            10,
-            200,
-            httpTimeout,
-            workspacePath,
-          );
-          this.translationConnection = {
-            protocol: "v1",
-            baseUrl: `http://localhost:${port}`,
-            directory: workspacePath,
-          };
-        }
+      if (v2Service) {
+        this.apiClient = OpenCodeApiClient.fromV2Service(v2Service, {
+          maxRetries: 10,
+          baseDelay: 200,
+          timeoutMs: httpTimeout,
+          directory: workspacePath,
+        });
+        this.translationConnection = {
+          protocol: "v2",
+          baseUrl: v2Service.url,
+          password: v2Service.password,
+          directory: workspacePath,
+        };
         await this.pollForHttpReadiness();
       } else {
         this.translationConnection = undefined;
         this.logger.info(
-          "[TerminalProvider] HTTP API disabled or unavailable, using message passing fallback",
+          "[TerminalProvider] OpenCode v2 service is not up yet; waiting for it in the background",
         );
         this.httpAvailable = false;
       }
@@ -598,7 +543,14 @@ export class SessionRuntime {
    * restartSession().
    */
   public restart(serviceRestart: ServiceRestartPolicy = "prompt"): void {
-    void this.restartSession(serviceRestart);
+    void this.enqueue(() => this.restartSession(serviceRestart));
+  }
+
+  /** Restarts and resolves only after the relaunched session settles. */
+  public async restartAndWait(
+    serviceRestart: ServiceRestartPolicy = "never",
+  ): Promise<void> {
+    await this.enqueue(() => this.restartSession(serviceRestart));
   }
 
   /**
@@ -641,7 +593,12 @@ export class SessionRuntime {
     // the prompt aborts the restart entirely.
     let restartService = false;
     if (serviceRestartBinary) {
-      if (serviceRestart === "always") {
+      if (serviceRestart === "never") {
+        restartService = false;
+        this.logger.info(
+          "[SessionRuntime] Keeping the background service running (client switch)",
+        );
+      } else if (serviceRestart === "always") {
         restartService = true;
         this.logger.info(
           "[SessionRuntime] Restarting background service without prompting (restart-after-update)",
@@ -689,7 +646,7 @@ export class SessionRuntime {
       }
     }
 
-    void this.callbacks.requestStartOpenCode();
+    await this.startDefaultSession();
   }
 
   /**
@@ -722,9 +679,6 @@ export class SessionRuntime {
     if (this.openCodeMajorRetryTimer) {
       clearTimeout(this.openCodeMajorRetryTimer);
       this.openCodeMajorRetryTimer = null;
-    }
-    if (releasePorts && this.session) {
-      this.portManager.releaseTerminalPorts(this.session.instanceId);
     }
     this.session = undefined;
   }
@@ -907,71 +861,49 @@ export class SessionRuntime {
   }
 
   /**
-   * CLI major for the keymap flag, from `--version` output only.
+   * Polls for the v2 background service after the TUI is up. The service
+   * file may appear only after launch, and the CLI version probe can fail
+   * when the binary lives on the user's shell PATH.
    */
-  private async resolveOpenCodeMajorForKeymap(
-    command: string,
-  ): Promise<number | undefined> {
-    const major = await detectOpenCodeMajorVersion(command);
-    this.logger.info(
-      `[SessionRuntime] keymap major: command=${JSON.stringify(command)} resolved=${major ?? "(none)"}`,
-    );
-    return major;
-  }
-
-  /**
-   * Delayed re-resolution of the CLI major after the session is up (the
-   * v2 TUI starts its background service lazily, so the service file may
-   * only appear after launch). Re-notifies the webview on a change.
-   */
-  private scheduleOpenCodeMajorRetry(command: string, attempt = 0): void {
+  private scheduleOpenCodeV2Attach(command: string, attempt = 0): void {
     if (this.openCodeMajorRetryTimer) {
       clearTimeout(this.openCodeMajorRetryTimer);
     }
     this.openCodeMajorRetryTimer = setTimeout(
       () => {
         this.openCodeMajorRetryTimer = null;
-        if (!this.isStarted) {
+        if (!this.isStarted || this.apiClient) {
           return;
         }
-        void this.resolveOpenCodeMajorForKeymap(command).then((major) => {
-          if (major === undefined) {
-            if (attempt < 1) {
-              this.scheduleOpenCodeMajorRetry(command, attempt + 1);
+        void resolveOpenCodeV2Service(command).then((service) => {
+          if (!service) {
+            if (attempt < 10 && this.isStarted && !this.apiClient) {
+              this.scheduleOpenCodeV2Attach(command, attempt + 1);
             }
             return;
           }
-          const changed = this.openCodeCliMajor !== major;
-          this.openCodeCliMajor = major;
-          if (changed) {
-            this.notifyActiveSession();
+          if (this.apiClient || !this.isStarted) {
+            return;
           }
-          // Late v2 confirmation: attach the HTTP client now that the
-          // background service exists (the launch-time probes ran before
-          // the TUI had started it).
-          if (major >= 2 && !this.apiClient) {
-            void resolveOpenCodeV2Service(command).then((service) => {
-              if (!service || this.apiClient || !this.isStarted) {
-                return;
-              }
-              this.apiClient = OpenCodeApiClient.fromV2Service(service, {
-                maxRetries: 10,
-                baseDelay: 200,
-                timeoutMs: 5000,
-                directory: this.resolveStartupWorkspacePath().workspacePath,
-              });
-              this.translationConnection = {
-                protocol: "v2",
-                baseUrl: service.url,
-                password: service.password,
-                directory: this.resolveStartupWorkspacePath().workspacePath,
-              };
-              void this.pollForHttpReadiness();
-            });
-          }
+          const workspacePath = this.resolveStartupWorkspacePath().workspacePath;
+          this.apiClient = OpenCodeApiClient.fromV2Service(service, {
+            maxRetries: 10,
+            baseDelay: 200,
+            timeoutMs: 5000,
+            directory: workspacePath,
+          });
+          this.translationConnection = {
+            protocol: "v2",
+            baseUrl: service.url,
+            password: service.password,
+            directory: workspacePath,
+          };
+          this.openCodeCliMajor = 2;
+          this.notifyActiveSession();
+          void this.pollForHttpReadiness();
         });
       },
-      attempt === 0 ? 3000 : 8000,
+      attempt === 0 ? 1500 : 3000,
     );
   }
 
@@ -986,6 +918,7 @@ export class SessionRuntime {
     this.callbacks.postMessage({
       type: "activeSession",
       backend: "native",
+      clientKind: this.activeClientKind,
       openCodeV2: this.isOpenCodeV2Active(),
       hasOhMyOpenCodeSlim: isOhMyOpenCodeSlimAvailable(),
     });
@@ -1004,7 +937,6 @@ export class SessionRuntime {
     if (this.session) {
       this.terminalManager.killByInstance(this.session.instanceId);
       this.terminalManager.killTerminal(this.session.terminalKey);
-      this.portManager.releaseTerminalPorts(this.session.instanceId);
     }
     this.session = undefined;
     // Stop our editor-context WS server and clean up its lock file. Async but
@@ -1049,7 +981,6 @@ export class SessionRuntime {
 
     this.terminalManager.killByInstance(this.session.instanceId);
     this.terminalManager.killTerminal(this.session.terminalKey);
-    this.portManager.releaseTerminalPorts(this.session.instanceId);
     this.session = undefined;
 
     this.disposeListeners();
@@ -1091,7 +1022,7 @@ export class SessionRuntime {
     config = vscode.workspace.getConfiguration("opencode-cli-sidebar"),
   ): string {
     return this.opencodeOperator.getLaunchCommand({
-      commandPath: config.get<string>("opencode.commandPath", "opencode"),
+      commandPath: resolveOpenCodeClient(config).binary,
       args: config.get<string[]>("opencode.args", []),
       continueLastSession: config.get<boolean>(
         "opencode.continueLastSession",

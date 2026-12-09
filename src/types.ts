@@ -6,6 +6,22 @@ export interface DroppedBlobFile {
 
 export type TerminalBackendType = "native";
 
+/** OpenCode client flavor selected from the toolbar or extension settings. */
+export type OpenCodeClientKind = "typescript" | "rust";
+
+/** Client state pushed to the webview; detection is advisory, never a gate. */
+export interface OpenCodeClientState {
+  selected: OpenCodeClientKind;
+  /** Client the running session actually uses; equals selected before launch. */
+  effective: OpenCodeClientKind;
+  /** Advisory only: a false value must not block selection or launch. */
+  detected: Record<OpenCodeClientKind, boolean>;
+  versions?: { client?: string; server?: string };
+  reason?: string;
+  /** True when selected differs from the running session and a restart is needed. */
+  restartRequired?: boolean;
+}
+
 /**
  * User's answer to the in-webview prompt shown when restarting an OpenCode v2
  * terminal that attaches to the shared background service.
@@ -77,6 +93,9 @@ export type WebviewMessage =
       target: "agentsMd" | "opencodeJson" | "cliJson" | "ohMyOpenCodeSlim";
     }
   | { type: "updateFontSize"; fontSize: number }
+  /** Toolbar client dropdown: switch between TypeScript and Rust Native. */
+  | { type: "selectOpenCodeClient"; client: OpenCodeClientKind }
+  | { type: "requestOpenCodeClientState" }
   | { type: "saveKeybind"; id: string; chords: string[] }
   | { type: "resetKeybind"; id: string }
   | { type: "requestKeymapData" }
@@ -319,11 +338,15 @@ export type HostMessage =
   | {
       type: "activeSession";
       backend?: TerminalBackendType;
+      /** Client flavor the running session uses. */
+      clientKind?: OpenCodeClientKind;
       /** True when tool is OpenCode and the resolved CLI major >= 2. */
       openCodeV2?: boolean;
       /** True when OpenCode carries the oh-my-opencode-slim plugin. */
       hasOhMyOpenCodeSlim?: boolean;
     }
+  /** Client selection, detection and versions for the toolbar dropdown. */
+  | { type: "openCodeClientState"; state: OpenCodeClientState }
   /** Ask the webview to show the service-restart prompt for an upcoming terminal restart. */
   | { type: "showServiceRestartPrompt" }
   /** Ask the webview to confirm a destructive one-way sync operation. */

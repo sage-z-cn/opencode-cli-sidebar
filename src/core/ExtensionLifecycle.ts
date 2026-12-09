@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { l10n } from "../i18n";
 import { TerminalProvider } from "../providers/TerminalProvider";
@@ -38,6 +39,11 @@ import { OpenCodeReadiness } from "../services/OpenCodeReadiness";
 import { StartupCoordinator } from "../services/StartupCoordinator";
 import { IdeContextServer } from "../services/ideContext/IdeContextServer";
 import { PortManager } from "../services/PortManager";
+import {
+  getConfiguredClientKind,
+  probeOpenCodeClientsInShell,
+  resolveOpenCodeClient,
+} from "../services/OpenCodeClientResolver";
 import {
   TerminalBackendRegistry,
 } from "../services/terminalBackends";
@@ -307,10 +313,7 @@ export class ExtensionLifecycle {
       // Several windows restore at once and each one would spawn its own
       // contender for the same background service port. One window warms the
       // service through an on-disk lease; the rest attach once it answers.
-      const readStartupCli = () =>
-        vscode.workspace
-          .getConfiguration("opencode-cli-sidebar")
-          .get<string>("opencode.commandPath", "opencode");
+      const readStartupCli = () => resolveOpenCodeClient().binary;
       this.openCodeReadiness = new OpenCodeReadiness({
         logger,
         command: readStartupCli,
@@ -323,12 +326,8 @@ export class ExtensionLifecycle {
           const config = vscode.workspace.getConfiguration(
             "opencode-cli-sidebar",
           );
-          const commandPath = config.get<string>(
-            "opencode.commandPath",
-            "opencode",
-          );
           const args = config.get<string[]>("opencode.args", []);
-          return [commandPath, ...args].join(" ");
+          return [resolveOpenCodeClient(config).binary, ...args].join(" ");
         },
         isEnabled: () =>
           vscode.workspace
@@ -494,7 +493,12 @@ export class ExtensionLifecycle {
 
       // Local fast fill: a pure-local version probe puts the version on the
       // pill immediately, before the scheduled network check resolves.
-      void this.tuiProvider?.refreshOpenCodeLocalVersion();
+      if (getConfiguredClientKind() !== "rust") {
+        void this.tuiProvider?.refreshOpenCodeLocalVersion();
+      }
+
+      // Fire-and-forget: offer the Rust Native client once when it exists.
+      void this.promptSwitchToRustNativeOnce();
 
       // Fire-and-forget: offer to install the OpenCode CLI when it is
       // missing entirely. Never awaited so activation stays fast.
@@ -613,7 +617,77 @@ export class ExtensionLifecycle {
    * never delays activation, and the flow stays silent when the CLI
    * exists or an update flow is already running.
    */
+  /**
+   * One-shot offer to switch from TypeScript to the Rust Native client when
+   * the binary exists on the terminal's PATH. The marker file is claimed with
+   * `wx` before showing the message so concurrent windows and dismissed
+   * notifications both count as "already asked".
+   */
+  private async promptSwitchToRustNativeOnce(): Promise<void> {
+    const context = this.context;
+    if (!context) {
+      return;
+    }
+    const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
+    if (config.inspect("opencode.client")?.globalValue !== undefined) {
+      return;
+    }
+    if (getConfiguredClientKind(config) === "rust") {
+      return;
+    }
+
+    let probes: Awaited<ReturnType<typeof probeOpenCodeClientsInShell>>;
+    try {
+      probes = await probeOpenCodeClientsInShell(config);
+    } catch (error) {
+      this.outputChannelService?.debug(
+        `[ExtensionLifecycle] Rust Native probe failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return;
+    }
+    if (!probes.rust.detected) {
+      return;
+    }
+
+    const markerDir = path.join(context.globalStorageUri.fsPath, "client");
+    const marker = path.join(markerDir, "native-client-prompt");
+    try {
+      fs.mkdirSync(markerDir, { recursive: true });
+      fs.writeFileSync(marker, "1", { flag: "wx" });
+    } catch {
+      return;
+    }
+
+    const switchLabel = l10n.t("Switch to OpenCode Native");
+    const laterLabel = l10n.t("Not now");
+    const choice = await vscode.window.showInformationMessage(
+      l10n.t(
+        "OpenCode Native (opencode-native) is installed. Switch to it? You can also change this later from the dropdown at the left of the toolbar or in the extension settings.",
+      ),
+      switchLabel,
+      laterLabel,
+    );
+    if (choice !== switchLabel) {
+      return;
+    }
+
+    if (this.tuiProvider) {
+      await this.tuiProvider.selectOpenCodeClient("rust");
+    } else {
+      await config.update(
+        "opencode.client",
+        "rust",
+        vscode.ConfigurationTarget.Global,
+      );
+    }
+  }
+
   private async promptInstallIfCliMissing(): Promise<void> {
+    if (getConfiguredClientKind() === "rust") {
+      return;
+    }
     const service = this.opencodeUpdateService;
     const context = this.context;
     if (!service || !context) {

@@ -5,7 +5,7 @@ import { showServiceRestartPrompt } from "../service-restart-prompt";
 import { showWebdavConfirm } from "../sync/confirm";
 import { setSendKeybindingsToShell } from "../terminal/keyboard";
 import { applyStartupPhase, showPreStartSyncResult } from "../startup-status";
-import { updateEditorAttachmentIcon } from "../toolbar";
+import { renderClientState, updateEditorAttachmentIcon } from "../toolbar";
 import {
   applyKeymapData,
   handleKeymapSaveResult,
@@ -52,6 +52,10 @@ export function installHostMessageHandlers(
   const focusIndicator = createFocusIndicator();
 
   const callbacks: MessageHandlerCallbacks = {
+    onOpenCodeClientState(message) {
+      renderClientState(message.state);
+    },
+
     onActiveSession(message) {
       const toolbarControls = document.querySelector(".toolbar-controls");
       if (toolbarControls) {

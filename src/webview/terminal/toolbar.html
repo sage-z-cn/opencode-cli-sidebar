@@ -1,9 +1,27 @@
 <div id="toolbar" class="toolbar">
   <div class="toolbar-context">
     <div class="pill-host" id="pill-ai-tool">
-      <button type="button" class="toolbar-pill" id="btn-pill-ai-tool" data-single="true" aria-label="OpenCode">
+      <button
+        type="button"
+        class="toolbar-pill"
+        id="btn-pill-ai-tool"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-label="{{t:openCodeClient}}"
+      >
         <span class="pill-label" id="pill-ai-tool-label">OpenCode</span>
+        <span class="pill-caret" aria-hidden="true"></span>
       </button>
+      <div class="settings-dropdown client-dropdown hidden" id="dropdown-ai-tool" role="menu">
+        <div class="settings-option" role="menuitemradio" aria-checked="true" data-client="typescript">
+          <span class="client-check" aria-hidden="true">✓</span>
+          <span>{{t:openCodeClientTypescript}}</span>
+        </div>
+        <div class="settings-option" role="menuitemradio" aria-checked="false" data-client="rust">
+          <span class="client-check" aria-hidden="true"></span>
+          <span>{{t:openCodeClientRust}}</span>
+        </div>
+      </div>
     </div>
     <button
       type="button"

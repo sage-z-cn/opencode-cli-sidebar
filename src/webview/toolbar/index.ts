@@ -7,6 +7,7 @@ import { fitFullWidth } from "../terminal/fit";
 import { notifyOpenCodeUpdateCheckRequested } from "../update";
 import { openExtensionSettingsDialog } from "../extension-settings";
 import { has, t as translate } from "../shared/i18n/core";
+import type { OpenCodeClientKind, OpenCodeClientState } from "../../types";
 
 /** Matches package.json `opencode-cli-sidebar.fontSize` bounds/default. */
 const MIN_FONT_SIZE = 6;
@@ -165,28 +166,130 @@ const SETTINGS_CLOSE_DELAY_MS = 200;
 // anywhere outside them (their own buttons and items stop propagation).
 let closeSettingsDropdown: (() => void) | null = null;
 let closeFontSizeDropdown: (() => void) | null = null;
+let closeClientDropdown: (() => void) | null = null;
 let dropdownCloseListenersAttached = false;
 
 function registerDropdownClose(
-  target: "settings" | "fontSize",
+  target: "settings" | "fontSize" | "client",
   close: () => void,
 ): void {
   if (target === "settings") {
     closeSettingsDropdown = close;
-  } else {
+  } else if (target === "fontSize") {
     closeFontSizeDropdown = close;
+  } else {
+    closeClientDropdown = close;
   }
   if (dropdownCloseListenersAttached) return;
   dropdownCloseListenersAttached = true;
   document.addEventListener("click", () => {
     closeSettingsDropdown?.();
     closeFontSizeDropdown?.();
+    closeClientDropdown?.();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      closeSettingsDropdown?.();
       closeFontSizeDropdown?.();
+      closeClientDropdown?.();
     }
   });
+}
+
+let currentClientState: OpenCodeClientState | undefined;
+
+/** Renders the client dropdown from the host's state push. */
+export function renderClientState(state: OpenCodeClientState): void {
+  currentClientState = state;
+  const label = document.getElementById("pill-ai-tool-label");
+  const button = document.getElementById("btn-pill-ai-tool");
+  const dropdown = document.getElementById("dropdown-ai-tool");
+  if (!label) {
+    return;
+  }
+
+  const running = state.effective === "rust" ? "OpenCode Native" : "OpenCode";
+  const selected = state.selected === "rust" ? "OpenCode Native" : "OpenCode";
+  label.textContent = running;
+  if (button) {
+    const versions = [state.versions?.client, state.versions?.server]
+      .filter(Boolean)
+      .join(" / ");
+    const detail =
+      state.restartRequired && selected !== running
+        ? `${translate("Restart required to apply the selected client")}: ${selected}`
+        : translate("OpenCode client");
+    button.title = `${running} · ${detail}${versions ? ` · ${versions}` : ""}`;
+  }
+
+  dropdown
+    ?.querySelectorAll<HTMLElement>("[data-client]")
+    .forEach((option) => {
+      const client = option.dataset.client as OpenCodeClientKind | undefined;
+      if (client !== "typescript" && client !== "rust") {
+        return;
+      }
+      const selected = client === state.selected;
+      option.setAttribute("aria-checked", String(selected));
+      const check = option.querySelector<HTMLElement>(".client-check");
+      if (check) {
+        check.textContent = selected ? "✓" : "";
+      }
+      let note = option.querySelector<HTMLElement>(".client-option-note");
+      const text =
+        state.detected[client] === false && !selected
+          ? translate("Not detected")
+          : "";
+      if (text) {
+        if (!note) {
+          note = document.createElement("span");
+          note.className = "client-option-note";
+          option.appendChild(note);
+        }
+        note.textContent = text;
+      } else {
+        note?.remove();
+      }
+      option.toggleAttribute("aria-disabled", false);
+    });
+}
+
+/** Wires the toolbar client dropdown. */
+export function setupClientMenu(): void {
+  const btn = document.getElementById("btn-pill-ai-tool");
+  const dropdown = document.getElementById("dropdown-ai-tool");
+  if (!btn || !dropdown) {
+    return;
+  }
+
+  const setOpen = (open: boolean): void => {
+    dropdown.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", String(open));
+  };
+  const close = (): void => setOpen(false);
+  registerDropdownClose("client", close);
+
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpen(dropdown.classList.contains("hidden"));
+  });
+  dropdown.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const option = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-client]",
+    );
+    const client = option?.dataset.client;
+    if (client !== "typescript" && client !== "rust") {
+      return;
+    }
+    if (currentClientState) {
+      renderClientState({ ...currentClientState, selected: client });
+    }
+    postMessage({ type: "selectOpenCodeClient", client });
+    close();
+  });
+
+  postMessage({ type: "requestOpenCodeClientState" });
 }
 
 export function setupSettingsButton(): void {
