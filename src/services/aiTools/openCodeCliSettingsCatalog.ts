@@ -355,6 +355,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     desc: l10n.t("OpenCode Native only. Show the session cost in the quiet footer"),
     type: "boolean",
     def: false,
+    nativeOnly: true,
   },
   {
     id: "session.context_ring",
@@ -363,6 +364,7 @@ export const OPENCODE_CLI_SETTINGS_CATALOG: readonly OpenCodeCliSettingItem[] = 
     desc: l10n.t("OpenCode Native only. How the footer's context ring is drawn"),
     type: "enum",
     def: "quarters",
+    nativeOnly: true,
     options: [
       { value: "quarters", label: l10n.t("Quarters") },
       { value: "slices", label: l10n.t("Slices") },

@@ -48,6 +48,9 @@ type SettingsState = {
   pluginLatestVersions: Record<string, string>;
 };
 
+/** Live filter for the settings list; empty shows every group. */
+let searchQuery = "";
+
 const state: SettingsState = {
   items: [],
   groups: [],
@@ -450,6 +453,7 @@ function rowHtml(item: OpenCodeCliSettingItem): string {
       <div class="occs-title-line">
         <span class="occs-row-title">${escapeHtml(item.title)}</span>
         <span class="occs-row-id">${escapeHtml(item.id)}</span>
+        ${item.nativeOnly ? `<span class="occs-native-badge">${escapeHtml(t("nativeOnly", "Native"))}</span>` : ""}
       </div>
       <div class="occs-row-desc">${escapeHtml(item.desc)}</div>
       ${mod ? `<div class="occs-default-ghost">${escapeHtml(formatMessage(t("defaultLabel", "Default: {0}"), formatVal(item.def)))}</div>` : ""}
@@ -876,12 +880,49 @@ function groupTitle(id: string): string {
   return state.groups.find((g) => g.id === id)?.title ?? id;
 }
 
+function normalizedQuery(): string {
+  return searchQuery.trim().toLowerCase();
+}
+
+function syncSearchClear(): void {
+  $("#occs-search-clear")?.classList.toggle("hidden", !searchQuery);
+}
+
+/** Matches title, dotted id, description, and deliberate native aliases. */
+function itemMatches(item: OpenCodeCliSettingItem, query: string): boolean {
+  if (!query) return true;
+  const haystack = [
+    item.title,
+    item.id,
+    item.desc,
+    item.nativeOnly ? "native rust opencode-native exclusive" : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return query.split(/\s+/).every((part) => haystack.includes(part));
+}
+
+function groupMatches(group: OpenCodeCliSettingsGroupMeta, query: string): boolean {
+  if (!query) return true;
+  if (group.id === "keybinds" || group.id === "plugins") {
+    return group.title.toLowerCase().includes(query);
+  }
+  return state.items.some(
+    (item) => item.group === group.id && itemMatches(item, query),
+  );
+}
+
 function renderNav(): void {
   const nav = $("#occs-side-nav");
   if (!nav) return;
-  nav.innerHTML = state.groups
+  const query = normalizedQuery();
+  const visible = state.groups.filter((group) => groupMatches(group, query));
+  const current = visible.some((group) => group.id === activeGroup)
+    ? activeGroup
+    : visible[0]?.id;
+  nav.innerHTML = visible
     .map((g) => {
-      const on = g.id === activeGroup;
+      const on = g.id === current;
       return `<button type="button" class="sn-item${on ? " is-on" : ""}" data-group="${escapeHtml(g.id)}" aria-current="${on ? "true" : "false"}"><span>${escapeHtml(g.title)}</span></button>`;
     })
     .join("");
@@ -910,8 +951,12 @@ function renderList(): void {
   setLoadingVisible(false);
   clearThemePreviewTimer();
   const scrollTop = list.scrollTop;
+  const query = normalizedQuery();
   let html = "";
   for (const group of state.groups) {
+    if (!groupMatches(group, query)) {
+      continue;
+    }
     if (group.id === "keybinds") {
       html += keybindsSectionHtml();
       continue;
@@ -920,11 +965,21 @@ function renderList(): void {
       html += pluginsSectionHtml();
       continue;
     }
-    const rows = state.items.filter((item) => item.group === group.id);
+    const rows = state.items.filter(
+      (item) => item.group === group.id && itemMatches(item, query),
+    );
+    if (!rows.length) {
+      continue;
+    }
     html += `<div class="occs-section">
       <div class="group-label" id="occs-group-${escapeHtml(group.id)}">${escapeHtml(group.title)}</div>
       ${rows.map((item) => rowHtml(item)).join("")}
     </div>`;
+  }
+  if (query && !html) {
+    html = `<div class="occs-empty" role="status">${escapeHtml(
+      formatMessage(t("emptySearch", "No settings match “{0}”"), searchQuery.trim()),
+    )}</div>`;
   }
   list.innerHTML = html;
   list.scrollTop = scrollTop;
@@ -1707,6 +1762,10 @@ export function showOpenCodeCliSettingsError(error: string): void {
 
 export function openOpenCodeCliSettingsModal(): void {
   settingsOpen = true;
+  searchQuery = "";
+  const search = $("#occs-search") as HTMLInputElement | null;
+  if (search) search.value = "";
+  syncSearchClear();
   hideSettingsError();
   updateConfigPathUi();
   postMessage({ type: "requestOpenCodeCliSettingsData" });
@@ -1748,6 +1807,25 @@ export function isOpenCodeCliSettingsOpen(): boolean {
 export function initOpenCodeCliSettingsUi(): void {
   $("#occs-close")?.addEventListener("click", () => {
     closeOpenCodeCliSettingsModal();
+  });
+  $("#occs-search")?.addEventListener("input", (e) => {
+    searchQuery = (e.target as HTMLInputElement).value;
+    syncSearchClear();
+    renderNav();
+    renderList();
+    const list = $("#occs-list");
+    if (list) list.scrollTop = 0;
+  });
+  $("#occs-search-clear")?.addEventListener("click", () => {
+    searchQuery = "";
+    const search = $("#occs-search") as HTMLInputElement | null;
+    if (search) {
+      search.value = "";
+      search.focus();
+    }
+    syncSearchClear();
+    renderNav();
+    renderList();
   });
   $("#occs-reload")?.addEventListener("click", () => {
     // Pull the latest cli.json settings (external edits) and re-render on data.

@@ -33,6 +33,27 @@ export function renderOpenCodeCliSettingsModal(): string {
     <div class="occs-main">
       <nav class="occs-side-nav" id="occs-side-nav" aria-label="${t("Settings groups")}"></nav>
       <div class="occs-body">
+        <div class="occs-tools">
+          <div class="occs-search">
+            <input
+              type="search"
+              id="occs-search"
+              placeholder="${t("Search settings")}"
+              aria-label="${t("Search settings")}"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="occs-search-btn hidden"
+              id="occs-search-clear"
+              title="${t("Clear search")}"
+              aria-label="${t("Clear search")}"
+            >
+              ${icon(ICONS.x)}
+            </button>
+          </div>
+        </div>
         <div class="occs-loading" id="occs-loading" role="status" aria-live="polite">
           <span class="oc-spinner" aria-hidden="true"></span>
           <span id="occs-loading-text">${t("Loading…")}</span>

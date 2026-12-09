@@ -280,6 +280,8 @@ export interface OpenCodeCliSettingItem {
   min?: number;
   max?: number;
   step?: number;
+  /** Setting is only honored by the OpenCode Native client. */
+  nativeOnly?: boolean;
 }
 
 export interface OpenCodeCliSettingsGroupMeta {

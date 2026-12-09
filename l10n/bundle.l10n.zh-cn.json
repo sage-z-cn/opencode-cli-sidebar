@@ -1195,5 +1195,8 @@
   "OpenCode Native (opencode-native) is installed. Switch to it? You can also change this later from the dropdown at the left of the toolbar or in the extension settings.": "检测到本地已安装 OpenCode Native（opencode-native），是否切换到 OpenCode Native？后续也可以在工具栏左侧下拉或扩展设置中调整。",
   "OpenCode Native only. How the footer's context ring is drawn": "仅 OpenCode Native。页脚上下文环的绘制方式",
   "OpenCode Native only. Show the session cost in the quiet footer": "仅 OpenCode Native。在简洁页脚显示会话费用",
-  "Switch to OpenCode Native": "切换到 OpenCode Native"
+  "Switch to OpenCode Native": "切换到 OpenCode Native",
+  "Native": "Native",
+  "No settings match “{0}”": "没有匹配“{0}”的设置",
+  "Search settings": "搜索设置"
 }
