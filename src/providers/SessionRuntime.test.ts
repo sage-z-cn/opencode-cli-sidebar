@@ -182,6 +182,48 @@ describe("SessionRuntime (native-only)", () => {
     expect(sessionRuntime.isStartedFlag()).toBe(true);
   });
 
+  it("encodes input as key sequences when the native client is selected", async () => {
+    instanceStore.upsert({
+      config: { id: "default" },
+      runtime: { terminalKey: "default" },
+      state: "disconnected",
+    });
+
+    sessionRuntime = createSessionRuntime();
+    vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+      get: vi.fn((key: string, defaultValue?: unknown) => {
+        return key === "opencode.client" ? "rust" : defaultValue;
+      }),
+      update: vi.fn(),
+    } as any);
+    const createTerminal = vi
+      .spyOn(terminalManager, "createTerminal")
+      .mockImplementation(() => ({}) as never);
+
+    await sessionRuntime.startOpenCode();
+
+    expect(createTerminal).toHaveBeenCalledTimes(1);
+    expect(createTerminal.mock.calls[0][8]).toBe("csiu");
+  });
+
+  it("leaves input raw for the TypeScript client", async () => {
+    instanceStore.upsert({
+      config: { id: "default" },
+      runtime: { terminalKey: "default" },
+      state: "disconnected",
+    });
+
+    sessionRuntime = createSessionRuntime();
+    const createTerminal = vi
+      .spyOn(terminalManager, "createTerminal")
+      .mockImplementation(() => ({}) as never);
+
+    await sessionRuntime.startOpenCode();
+
+    expect(createTerminal).toHaveBeenCalledTimes(1);
+    expect(createTerminal.mock.calls[0][8]).toBe("raw");
+  });
+
   it("notifies the webview when an OpenCode session starts", async () => {
     instanceStore.upsert({
       config: { id: "default" },

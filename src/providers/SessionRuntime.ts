@@ -447,6 +447,9 @@ export class SessionRuntime {
         this.lastKnownRows || undefined,
         this.activeInstanceId,
         workspacePath,
+        // The native client drops typographic punctuation, symbols and emoji
+        // when they arrive as raw UTF-8 on the pty; key-code form is reliable.
+        client.kind === "rust" ? "csiu" : "raw",
       );
 
       this.session = {

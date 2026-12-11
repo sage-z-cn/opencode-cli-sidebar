@@ -2,6 +2,10 @@ import * as vscode from "vscode";
 import * as pty from "node-pty";
 import * as os from "os";
 import * as path from "path";
+import {
+  encodeNativeClientInput,
+  type TerminalInputEncoding,
+} from "../utils/nativeInput";
 
 export interface Terminal {
   id: string;
@@ -10,6 +14,7 @@ export interface Terminal {
   onExit: vscode.EventEmitter<string>;
   port?: number;
   instanceId?: string;
+  inputEncoding: TerminalInputEncoding;
 }
 
 export class TerminalManager {
@@ -43,6 +48,7 @@ export class TerminalManager {
     rows?: number,
     instanceId?: string,
     cwd?: string,
+    inputEncoding: TerminalInputEncoding = "raw",
   ): Terminal {
     if (this.terminals.has(id)) {
       this.killTerminal(id);
@@ -111,6 +117,7 @@ export class TerminalManager {
       onExit: onExitEmitter,
       port,
       instanceId,
+      inputEncoding,
     };
 
     this.terminals.set(id, terminal);
@@ -140,7 +147,11 @@ export class TerminalManager {
   writeToTerminal(id: string, data: string): void {
     const terminal = this.terminals.get(id);
     if (terminal) {
-      terminal.process.write(data);
+      terminal.process.write(
+        terminal.inputEncoding === "csiu"
+          ? encodeNativeClientInput(data)
+          : data,
+      );
     }
   }
 

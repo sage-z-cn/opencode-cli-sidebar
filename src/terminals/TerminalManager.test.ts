@@ -206,6 +206,34 @@ describe("TerminalManager", () => {
         manager.writeToTerminal("non-existent", "test");
       }).not.toThrow();
     });
+
+    it("should leave input untouched for the default raw encoding", () => {
+      const terminal = manager.createTerminal("test-id");
+      const writeSpy = vi.spyOn(terminal.process, "write");
+
+      manager.writeToTerminal("test-id", "A“B");
+
+      expect(writeSpy).toHaveBeenCalledWith("A“B");
+    });
+
+    it("should encode input as key sequences for the csiu encoding", () => {
+      const terminal = manager.createTerminal(
+        "test-id",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "csiu",
+      );
+      const writeSpy = vi.spyOn(terminal.process, "write");
+
+      manager.writeToTerminal("test-id", "A“B中");
+
+      expect(writeSpy).toHaveBeenCalledWith("A\x1b[8220uB中");
+    });
   });
 
   describe("resizeTerminal", () => {
