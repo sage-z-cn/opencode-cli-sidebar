@@ -277,6 +277,23 @@ export class Uri {
     const match = uri.match(/^([a-z]+):\/\/(.+)$/);
     return new Uri(match ? match[2] : uri, match ? match[2] : uri, match ? match[1] : "file");
   });
+
+  /** Revives structured-clone URI objects, mirroring vscode.Uri.from. */
+  static from = vi.fn(
+    (components: {
+      scheme?: string;
+      authority?: string;
+      path?: string;
+      query?: string;
+      fragment?: string;
+      fsPath?: string;
+    }) =>
+      new Uri(
+        components.fsPath || components.path || "",
+        components.path || components.fsPath || "",
+        components.scheme || "file",
+      ),
+  );
 }
 
 export const Range = vi.fn(function Range(

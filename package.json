@@ -65,6 +65,14 @@
         "title": "%command.opencode-cli-sidebar.focus.title%"
       },
       {
+        "command": "opencode-cli-sidebar.focusEditor",
+        "title": "%command.opencode-cli-sidebar.focusEditor.title%"
+      },
+      {
+        "command": "opencode-cli-sidebar.toggleFocus",
+        "title": "%command.opencode-cli-sidebar.toggleFocus.title%"
+      },
+      {
         "command": "opencode-cli-sidebar.sendToTerminal",
         "title": "%command.opencode-cli-sidebar.sendToTerminal.title%",
         "category": "%command.category.opencode-cli-sidebar%"
@@ -98,6 +106,11 @@
       {
         "command": "opencode-cli-sidebar.checkOpenCodeUpdates",
         "title": "%command.opencode-cli-sidebar.checkOpenCodeUpdates.title%",
+        "category": "%command.category.opencode-cli-sidebar%"
+      },
+      {
+        "command": "opencode-cli-sidebar.openOpenCodeCliSettings",
+        "title": "%command.opencode-cli-sidebar.openOpenCodeCliSettings.title%",
         "category": "%command.category.opencode-cli-sidebar%"
       },
       {

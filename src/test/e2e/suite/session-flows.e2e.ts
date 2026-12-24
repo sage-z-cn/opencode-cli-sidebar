@@ -42,10 +42,10 @@ suite("Session flows", () => {
     const commands = await getRegisteredCommands();
     assertCommandRegistered(commands, "opencode-cli-sidebar.focus");
 
-    // The focus command delegates to the workbench view command, which the
-    // minimal test host does not register. Only exercise the command when
-    // its workbench counterpart is available.
-    if (!commands.includes("workbench.view.focus")) {
+    // The focus command delegates to the workbench view container command,
+    // which the minimal test host does not register. Only exercise the command
+    // when its workbench counterpart is available.
+    if (!commands.includes("workbench.view.extension.opencode-cli-sidebarContainer")) {
       return;
     }
 

@@ -52,6 +52,9 @@ The extension uses a hybrid communication approach:
 - **OpenCode CLI Sidebar: Start OpenCode** - Manually start OpenCode
 - **OpenCode CLI Sidebar: Paste** - Paste text into the terminal
 - **OpenCode CLI Sidebar: Focus Terminal** - Focus the sidebar terminal
+- **OpenCode CLI Sidebar: Focus Editor** - Focus the active editor from the sidebar (no default shortcut; assign one in Keybindings if desired)
+- **OpenCode CLI Sidebar: Toggle Focus** - Toggle focus between the sidebar terminal and the active editor (no default shortcut; assign one in Keybindings if desired)
+- **OpenCode CLI Sidebar: Open OpenCode CLI Settings** - Reveal the sidebar and open the TUI settings modal for `~/.config/opencode/cli.json`
 
 ### File Reference Commands
 
@@ -123,7 +126,7 @@ The extension can update the TypeScript OpenCode CLI from the sidebar. OpenCode 
 
 ## OpenCode CLI Settings
 
-An **OpenCode CLI Settings** button appears next to the keymap button (between keymap and extension settings) for editing TUI options in `cli.json`.
+An **OpenCode CLI Settings** button appears next to the keymap button (between keymap and extension settings) for editing TUI options in `cli.json`. You can also open the same modal from the Command Palette with `OpenCode CLI Sidebar: Open OpenCode CLI Settings`.
 
 - Grouped views: appearance, input & scroll, session, tabs, diff, terminal, notifications & sound, Mini mode, debug & experimental, plugins
 - The side nav only jumps to a group; the content area stacks all settings

@@ -99,6 +99,13 @@ export function createKeyboardHandler(options: KeyboardHandlerOptions = {}) {
       return true;
     }
 
+    // Ctrl+Shift+letter/digit chords always pass through to VS Code so users
+    // can trigger IDE commands (e.g. Ctrl+Shift+P command palette) regardless
+    // of the sendKeybindingsToShell setting.
+    if (event.shiftKey) {
+      return false;
+    }
+
     if (isPasteShortcut(event) && event.type === "keydown") {
       event.preventDefault();
       event.stopPropagation();

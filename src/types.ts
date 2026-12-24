@@ -369,6 +369,8 @@ export type HostMessage =
     }
   | { type: "keymapSaveResult"; ok: boolean; id?: string; error?: string }
   | { type: "keymapError"; error: string }
+  /** Ask the webview to open the OpenCode CLI Settings modal. */
+  | { type: "openOpenCodeCliSettings" }
   | {
       type: "openCodeCliSettingsData";
       items: OpenCodeCliSettingItem[];

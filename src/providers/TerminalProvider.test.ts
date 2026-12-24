@@ -257,6 +257,34 @@ describe("TerminalProvider", () => {
     );
   });
 
+  it("opens the OpenCode CLI Settings modal and reveals the sidebar", async () => {
+    mockConfiguration();
+    provider = createProvider();
+    const { view } = resolveProvider(provider);
+
+    await provider.openOpenCodeCliSettings();
+
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+      "workbench.view.extension.opencode-cli-sidebarContainer",
+    );
+    expect(view.show).toHaveBeenCalledWith(true);
+    expect(view.webview.postMessage).toHaveBeenCalledWith({
+      type: "openOpenCodeCliSettings",
+    });
+  });
+
+  it("queues the OpenCode CLI Settings open message until the view resolves", async () => {
+    mockConfiguration();
+    provider = createProvider();
+
+    await provider.openOpenCodeCliSettings();
+
+    const { view } = resolveProvider(provider);
+    expect(view.webview.postMessage).toHaveBeenCalledWith({
+      type: "openOpenCodeCliSettings",
+    });
+  });
+
   it("posts default activeSession state with native backend", () => {
     mockConfiguration();
     provider = createProvider();

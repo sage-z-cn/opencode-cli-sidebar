@@ -545,6 +545,29 @@ export class TerminalProvider
     );
   }
 
+  /**
+   * Reveals the sidebar view (or the editor tab when detached) and asks the
+   * webview to open the OpenCode CLI Settings modal. If the webview is not yet
+   * resolved or cannot receive the message, postWebviewMessage queues it for
+   * delivery when the view appears.
+   */
+  public async openOpenCodeCliSettings(): Promise<void> {
+    if (this._panel) {
+      this._panel.reveal(vscode.ViewColumn.Active);
+    } else {
+      try {
+        await vscode.commands.executeCommand(
+          "workbench.view.extension.opencode-cli-sidebarContainer",
+        );
+      } catch {
+        // intentionally empty: sidebar reveal is best-effort
+      }
+      this._view?.show?.(true);
+    }
+
+    this.postWebviewMessage({ type: "openOpenCodeCliSettings" });
+  }
+
   /** Load OpenCode keymap data and send it to the webview. */
   public async requestKeymapData(): Promise<void> {
     try {
@@ -1998,14 +2021,15 @@ export class TerminalProvider
     message: unknown,
   ): message is Extract<
     HostMessage,
-    { type: "activeSession" | "showWebdavConfirm" }
+    | { type: "activeSession" | "showWebdavConfirm" | "openOpenCodeCliSettings" }
   > {
     return (
       typeof message === "object" &&
       message !== null &&
       "type" in message &&
       (message.type === "activeSession" ||
-        message.type === "showWebdavConfirm")
+        message.type === "showWebdavConfirm" ||
+        message.type === "openOpenCodeCliSettings")
     );
   }
 

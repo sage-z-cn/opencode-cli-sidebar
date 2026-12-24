@@ -15,7 +15,10 @@ const commandCategories = {
   core: [
     "opencode-cli-sidebar.start",
     "opencode-cli-sidebar.focus",
+    "opencode-cli-sidebar.focusEditor",
+    "opencode-cli-sidebar.toggleFocus",
     "opencode-cli-sidebar.paste",
+    "opencode-cli-sidebar.openOpenCodeCliSettings",
   ],
   "file-reference": [
     "opencode-cli-sidebar.sendToTerminal",
@@ -25,6 +28,11 @@ const commandCategories = {
     "opencode-cli-sidebar.sendAbsoluteToOpencode",
   ],
   update: ["opencode-cli-sidebar.checkOpenCodeUpdates"],
+  sync: [
+    "opencode-cli-sidebar.webdavSyncNow",
+    "opencode-cli-sidebar.webdavForcePull",
+    "opencode-cli-sidebar.webdavForcePush",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 function allExpectedCommands(): string[] {
@@ -55,7 +63,7 @@ suite("Comprehensive command registration", () => {
       packageJSON.contributes?.commands?.map(({ command }) => command) ?? [];
     const expectedCommands = allExpectedCommands();
 
-    assert.strictEqual(expectedCommands.length, 10);
+    assert.strictEqual(expectedCommands.length, 15);
     assert.deepStrictEqual(
       [...new Set(expectedCommands)].sort(),
       [...expectedCommands].sort(),

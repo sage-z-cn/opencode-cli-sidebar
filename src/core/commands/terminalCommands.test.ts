@@ -34,6 +34,7 @@ type ProviderMock = Pick<
   | "formatFileReference"
   | "requestPaste"
   | "pasteText"
+  | "openOpenCodeCliSettings"
 >;
 
 type OutputChannelMock = Pick<OutputChannelService, "info" | "warn" | "error">;
@@ -49,6 +50,7 @@ function createProviderMock(): ProviderMock {
     ),
     requestPaste: vi.fn(),
     pasteText: vi.fn(),
+    openOpenCodeCliSettings: vi.fn(),
   };
 }
 
@@ -158,11 +160,23 @@ describe("registerTerminalCommands", () => {
         "opencode-cli-sidebar.sendAbsoluteToOpencode",
         "opencode-cli-sidebar.paste",
         "opencode-cli-sidebar.focus",
+        "opencode-cli-sidebar.focusEditor",
+        "opencode-cli-sidebar.toggleFocus",
         "opencode-cli-sidebar.checkOpenCodeUpdates",
         "opencode-cli-sidebar.skipMagpieWait",
+        "opencode-cli-sidebar.openOpenCodeCliSettings",
       ]),
     );
-    expect(commands.size).toBe(18);
+    expect(commands.size).toBe(21);
+  });
+
+  it("opens the OpenCode CLI Settings modal through the provider", () => {
+    const deps = createDependencies();
+    const commands = registerAndGetCommands(deps);
+
+    getCommand(commands, "opencode-cli-sidebar.openOpenCodeCliSettings")();
+
+    expect(deps.provider?.openOpenCodeCliSettings).toHaveBeenCalledTimes(1);
   });
 
   it("forwards the magpie skip to the injected gate and returns its result", () => {
@@ -1103,6 +1117,69 @@ describe("registerTerminalCommands", () => {
     expect(result).toBeDefined();
     expect(result).toBe(vi.mocked(vscode.commands.executeCommand).mock.results[0]?.value);
     expect(result).toHaveProperty("then");
+  });
+
+  it("focuses the terminal provider after focusing the sidebar view", () => {
+    const deps = createDependencies();
+    const commands = registerAndGetCommands(deps);
+    const focusCommand = getCommand(commands, "opencode-cli-sidebar.focus");
+
+    vi.mocked(vscode.commands.executeCommand).mockResolvedValueOnce(true);
+
+    focusCommand();
+
+    expect(deps.provider.focus).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(100);
+
+    expect(deps.provider.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses the active editor group from opencode-cli-sidebar.focusEditor", () => {
+    const deps = createDependencies();
+    const commands = registerAndGetCommands(deps);
+    const focusEditorCommand = getCommand(
+      commands,
+      "opencode-cli-sidebar.focusEditor",
+    );
+
+    vi.mocked(vscode.commands.executeCommand).mockResolvedValueOnce(true);
+
+    const result = focusEditorCommand();
+
+    expect(result).toBeDefined();
+    expect(result).toHaveProperty("then");
+    expect(vi.mocked(vscode.commands.executeCommand)).toHaveBeenCalledWith(
+      "workbench.action.focusActiveEditorGroup",
+    );
+  });
+
+  it("toggles focus between terminal and active editor", () => {
+    const deps = createDependencies();
+    const commands = registerAndGetCommands(deps);
+    const toggleFocusCommand = getCommand(
+      commands,
+      "opencode-cli-sidebar.toggleFocus",
+    );
+
+    vi.mocked(vscode.commands.executeCommand).mockResolvedValue(true);
+
+    // First call: focus the terminal
+    toggleFocusCommand();
+    expect(vi.mocked(vscode.commands.executeCommand)).toHaveBeenLastCalledWith(
+      "workbench.view.extension.opencode-cli-sidebarContainer",
+    );
+    expect(deps.provider.focus).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(100);
+    expect(deps.provider.focus).toHaveBeenCalledTimes(1);
+
+    // Second call: focus the editor (toggle back)
+    toggleFocusCommand();
+    expect(vi.mocked(vscode.commands.executeCommand)).toHaveBeenLastCalledWith(
+      "workbench.action.focusActiveEditorGroup",
+    );
+    expect(deps.provider.focus).toHaveBeenCalledTimes(1);
   });
 
   describe("checkOpenCodeUpdates command", () => {

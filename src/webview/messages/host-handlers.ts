@@ -18,6 +18,7 @@ import {
   clearOpenCodeCliPluginRestartPending,
   handleOpenCodeCliPluginUpdateCheckResult,
   handleOpenCodeCliSettingsSaveResult,
+  openOpenCodeCliSettingsModal,
   showOpenCodeCliSettingsError,
 } from "../opencode-cli-settings";
 import {
@@ -98,6 +99,10 @@ export function installHostMessageHandlers(
     onKeymapError(message) {
       console.warn("keymap load failed", message.error);
       showKeymapError();
+    },
+
+    onOpenOpenCodeCliSettings() {
+      openOpenCodeCliSettingsModal();
     },
 
     onOpenCodeCliSettingsData(message) {

@@ -1781,6 +1781,7 @@ export function openOpenCodeCliSettingsModal(): void {
   if (list) list.scrollTop = 0;
   $("#occs-overlay")?.classList.remove("hidden");
   document.getElementById("btn-oc-cli-settings")?.classList.add("is-active");
+  $("#occs-search")?.focus();
 }
 
 export function closeOpenCodeCliSettingsModal(): void {
@@ -1844,6 +1845,18 @@ export function initOpenCodeCliSettingsUi(): void {
   });
   $("#occs-overlay")?.addEventListener("click", (e) => {
     if (e.target === e.currentTarget) closeOpenCodeCliSettingsModal();
+  });
+
+  // Inner Escape handlers (plugin add/options, row confirmation, theme picker)
+  // stop propagation so the first Escape dismisses the innermost control and
+  // the next one closes the modal.
+  document.addEventListener("keydown", (e) => {
+    const overlay = $("#occs-overlay");
+    if (!overlay || overlay.classList.contains("hidden")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeOpenCodeCliSettingsModal();
+    }
   });
 
   document.addEventListener("oc-settings-hide", () => {

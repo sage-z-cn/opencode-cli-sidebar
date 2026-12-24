@@ -47,6 +47,7 @@ export interface MessageHandlerCallbacks {
   onKeymapError?: (
     message: Extract<HostMessage, { type: "keymapError" }>,
   ) => void;
+  onOpenOpenCodeCliSettings?: () => void;
   onOpenCodeCliSettingsData?: (
     message: Extract<HostMessage, { type: "openCodeCliSettingsData" }>,
   ) => void;
@@ -243,6 +244,10 @@ export function createMessageHandler(
 
         case "keymapError":
           callbacks.onKeymapError?.(message);
+          break;
+
+        case "openOpenCodeCliSettings":
+          callbacks.onOpenOpenCodeCliSettings?.();
           break;
 
         case "openCodeCliSettingsData":

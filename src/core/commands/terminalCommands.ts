@@ -36,6 +36,30 @@ function isEditorCommandsContext(value: unknown): value is EditorCommandsContext
 }
 
 /**
+ * Accepts a real `vscode.Uri` or a plain, deserialized object shaped like one.
+ *
+ * Menu-invoked commands receive live `vscode.Uri` instances, but commands can
+ * also be invoked with structured-clone objects (tree-view menus, remoted or
+ * serialized `executeCommand` calls) where `instanceof vscode.Uri` fails even
+ * though the value carries `scheme`/`path`. Duck-typing + `Uri.from` revives
+ * those; anything else returns undefined.
+ */
+function asUri(value: unknown): vscode.Uri | undefined {
+  if (value instanceof vscode.Uri) {
+    return value;
+  }
+  if (
+    !!value &&
+    typeof value === "object" &&
+    typeof (value as vscode.Uri).scheme === "string" &&
+    typeof (value as vscode.Uri).path === "string"
+  ) {
+    return vscode.Uri.from(value as vscode.Uri);
+  }
+  return undefined;
+}
+
+/**
  * Resolves file URIs from the heterogeneous argument shapes VS Code passes
  * to `opencode-cli-sidebar.sendToOpencode` and
  * `opencode-cli-sidebar.sendAbsoluteToOpencode` across their menu
@@ -49,8 +73,10 @@ function isEditorCommandsContext(value: unknown): value is EditorCommandsContext
  *   target.
  *
  * The `editor/context` menu does not use this command (it invokes
- * `sendAtMention`, which carries selection line numbers); when this command
- * is invoked with no recognisable args it returns an empty array.
+ * `sendAtMention`, which carries selection line numbers); keybinding and
+ * palette invocations carry no recognisable args at all, so this returns an
+ * empty array and the caller falls back to
+ * {@link resolveUrisWithoutArgs} asynchronously.
  *
  * Returns an empty array when no URI can be derived, which lets the caller
  * short-circuit cleanly.
@@ -58,13 +84,17 @@ function isEditorCommandsContext(value: unknown): value is EditorCommandsContext
 function extractUrisFromSendArgs(args: unknown[]): vscode.Uri[] {
   if (args.length > 0 && Array.isArray(args[args.length - 1])) {
     const last = args[args.length - 1] as unknown[];
-    if (last.length > 0 && last.every((u) => u instanceof vscode.Uri)) {
-      return last as vscode.Uri[];
+    if (last.length > 0) {
+      const uris = last.map(asUri);
+      if (uris.every((uri): uri is vscode.Uri => uri !== undefined)) {
+        return uris;
+      }
     }
   }
 
-  if (args.length > 0 && args[0] instanceof vscode.Uri) {
-    return [args[0]];
+  const directUri = asUri(args[0]);
+  if (directUri) {
+    return [directUri];
   }
 
   if (args.length > 0 && isEditorCommandsContext(args[0])) {
@@ -72,6 +102,99 @@ function extractUrisFromSendArgs(args: unknown[]): vscode.Uri[] {
     return activeUri ? [activeUri] : [];
   }
 
+  return [];
+}
+
+/**
+ * Sentinel written before the selection probe: `copyFilePath` leaves the
+ * clipboard untouched when it has no selection to copy, so an unchanged
+ * sentinel means "nothing focused" instead of "copied this literal text".
+ */
+const SELECTION_PROBE_SENTINEL = "__opencode-cli-sidebar.selection-probe__";
+
+/**
+ * Absolute filesystem paths only (POSIX root, Windows drive, UNC). VS Code
+ * writes real paths for `file:` resources but full URI strings for other
+ * schemes, which must not be revived as file paths.
+ */
+const ABSOLUTE_FS_PATH_PATTERN = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+
+/**
+ * Reads the focused Explorer / Open Editors selection through the built-in
+ * `copyFilePath` command — the only public way to obtain it from a
+ * keybinding that passes no arguments. When no list is focused the command
+ * copies the active editor's path instead, which is an equally sensible
+ * send target; when neither exists it copies nothing.
+ *
+ * The previous clipboard text is saved and restored (best-effort: a
+ * clipboard holding non-text content cannot be restored, and a failed
+ * previous read skips the restore rather than clearing the clipboard).
+ */
+async function probeFocusedSelectionUris(
+  outputChannel: OutputChannelService | undefined,
+): Promise<vscode.Uri[]> {
+  let previousText: string | undefined;
+  let restoreClipboard = false;
+  try {
+    previousText = await vscode.env.clipboard.readText();
+    restoreClipboard = typeof previousText === "string";
+  } catch {
+    // Keep whatever the clipboard holds rather than clearing it on restore.
+  }
+
+  try {
+    await vscode.env.clipboard.writeText(SELECTION_PROBE_SENTINEL);
+    await vscode.commands.executeCommand("copyFilePath");
+    const copied = await vscode.env.clipboard.readText();
+
+    const uris =
+      typeof copied === "string" && copied !== SELECTION_PROBE_SENTINEL
+        ? copied
+            .split(/\r\n|\r|\n/)
+            .map((line) => line.trim())
+            .filter((line) => ABSOLUTE_FS_PATH_PATTERN.test(line))
+            .map((line) => vscode.Uri.file(line))
+        : [];
+
+    outputChannel?.info(
+      `[DIAG:sendToOpencode] selection probe fileCount=${uris.length}`,
+    );
+    return uris;
+  } finally {
+    if (restoreClipboard) {
+      try {
+        await vscode.env.clipboard.writeText(previousText ?? "");
+      } catch {
+        // Best-effort restore only.
+      }
+    }
+  }
+}
+
+/**
+ * Target resolution for keybinding / palette invocations that carry no URI
+ * arguments: the focused Explorer selection when one is readable, otherwise
+ * the active editor's document.
+ */
+async function resolveUrisWithoutArgs(
+  deps: TerminalCommandDependencies,
+): Promise<vscode.Uri[]> {
+  const selection = await probeFocusedSelectionUris(deps.outputChannel);
+  if (selection.length > 0) {
+    return selection;
+  }
+
+  const activeUri = vscode.window.activeTextEditor?.document.uri;
+  if (activeUri) {
+    deps.outputChannel?.info(
+      "[DIAG:sendToOpencode] selection empty; using active editor file",
+    );
+    return [activeUri];
+  }
+
+  deps.outputChannel?.warn(
+    "[DIAG:sendToOpencode] skipped — no uri args, no focused selection, no active editor",
+  );
   return [];
 }
 
@@ -490,11 +613,18 @@ export function registerTerminalCommands(
       }
 
       const uris = extractUrisFromSendArgs(args);
-      if (uris.length === 0) {
+      if (uris.length > 0) {
+        scheduleRelativeReferenceSend(deps, uris);
         return;
       }
 
-      scheduleRelativeReferenceSend(deps, uris);
+      // Keybinding / palette invocations carry no arguments, so the target
+      // is resolved asynchronously (clipboard probe + active editor).
+      return resolveUrisWithoutArgs(deps).then((resolved) => {
+        if (resolved.length > 0) {
+          scheduleRelativeReferenceSend(deps, resolved);
+        }
+      });
     },
   );
 
@@ -509,11 +639,18 @@ export function registerTerminalCommands(
       }
 
       const uris = extractUrisFromSendArgs(args);
-      if (uris.length === 0) {
+      if (uris.length > 0) {
+        scheduleAbsoluteReferenceSend(deps, uris);
         return;
       }
 
-      scheduleAbsoluteReferenceSend(deps, uris);
+      // Keybinding / palette invocations carry no arguments, so the target
+      // is resolved asynchronously (clipboard probe + active editor).
+      return resolveUrisWithoutArgs(deps).then((resolved) => {
+        if (resolved.length > 0) {
+          scheduleAbsoluteReferenceSend(deps, resolved);
+        }
+      });
     },
   );
 
@@ -536,10 +673,45 @@ export function registerTerminalCommands(
   const focusCommand = vscode.commands.registerCommand(
     "opencode-cli-sidebar.focus",
     () => {
-      return vscode.commands.executeCommand(
-        "workbench.view.focus",
-        "opencode-cli-sidebar-view",
+      const promise = vscode.commands.executeCommand(
+        "workbench.view.extension.opencode-cli-sidebarContainer",
       );
+      setTimeout(() => {
+        deps.provider?.focus();
+      }, 100);
+      return promise;
+    },
+  );
+
+  const focusEditorCommand = vscode.commands.registerCommand(
+    "opencode-cli-sidebar.focusEditor",
+    () => {
+      return vscode.commands.executeCommand(
+        "workbench.action.focusActiveEditorGroup",
+      );
+    },
+  );
+
+  /** Tracks which side last received focus so the toggle can flip it. */
+  let toggleFocusTerminal = false;
+
+  const toggleFocusCommand = vscode.commands.registerCommand(
+    "opencode-cli-sidebar.toggleFocus",
+    () => {
+      if (toggleFocusTerminal) {
+        toggleFocusTerminal = false;
+        return vscode.commands.executeCommand(
+          "workbench.action.focusActiveEditorGroup",
+        );
+      }
+      toggleFocusTerminal = true;
+      const promise = vscode.commands.executeCommand(
+        "workbench.view.extension.opencode-cli-sidebarContainer",
+      );
+      setTimeout(() => {
+        deps.provider?.focus();
+      }, 100);
+      return promise;
     },
   );
 
@@ -602,6 +774,11 @@ export function registerTerminalCommands(
     () => deps.skipMagpieWait?.() ?? false,
   );
 
+  const openOpenCodeCliSettingsCommand = vscode.commands.registerCommand(
+    "opencode-cli-sidebar.openOpenCodeCliSettings",
+    () => deps.provider?.openOpenCodeCliSettings(),
+  );
+
   const legacyAliasCommands = Object.entries(LEGACY_COMMAND_ALIASES).map(
     ([legacyId, currentId]) =>
       vscode.commands.registerCommand(legacyId, (...args: unknown[]) =>
@@ -618,8 +795,11 @@ export function registerTerminalCommands(
     sendAbsoluteToOpencodeCommand,
     pasteCommand,
     focusCommand,
+    focusEditorCommand,
+    toggleFocusCommand,
     checkOpenCodeUpdatesCommand,
     skipMagpieWaitCommand,
+    openOpenCodeCliSettingsCommand,
     ...legacyAliasCommands,
   ];
 }

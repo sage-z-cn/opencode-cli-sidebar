@@ -18,6 +18,9 @@ vi.mock("node:child_process", () => ({
 
 const mockExecFile = vi.mocked(execFile);
 
+// nvm-windows reshim/trust probes and `where`-based path lookups are gated on
+// win32 in the service, so tests for them only run on Windows hosts.
+
 const logger = {
   info: vi.fn(),
   warn: vi.fn(),
@@ -723,7 +726,7 @@ describe("OpenCodeUpdateService", () => {
       ]);
     });
 
-    it("reshims nvm-windows after an npm-family upgrade", async () => {
+    it.runIf(process.platform === "win32")("reshims nvm-windows after an npm-family upgrade", async () => {
       respondVersionSequence([V2_0_6, V2_0_7]);
       fetchMock.mockResolvedValue(jsonResponse({ version: "2.0.7" }));
       const exec = vi.fn(async (file: string, args: string[]) => {
@@ -763,7 +766,7 @@ describe("OpenCodeUpdateService", () => {
       },
     );
 
-    it("remediates NVM4306 blocks, re-runs the upgrade, then verifies", async () => {
+    it.runIf(process.platform === "win32")("remediates NVM4306 blocks, re-runs the upgrade, then verifies", async () => {
       respondVersionSequence([V2_0_6, V2_0_7]);
       fetchMock.mockResolvedValue(jsonResponse({ version: "2.0.7" }));
       const exec = vi.fn(async (file: string, args: string[]) => {
@@ -1391,7 +1394,7 @@ describe("OpenCodeUpdateService", () => {
       }
     });
 
-    it("reshims nvm-windows after an npm-family install", async () => {
+    it.runIf(process.platform === "win32")("reshims nvm-windows after an npm-family install", async () => {
       respondVersion(V2_0_7);
       const exec = vi.fn(async (file: string, args: string[]) => {
         if (file === "nvm" && args[0] === "version") {
@@ -1622,7 +1625,7 @@ describe("OpenCodeUpdateService", () => {
         throw new Error(`unexpected probe: ${file} ${args.join(" ")}`);
       });
 
-    it("trusts the opencode module before verification after an npm upgrade", async () => {
+    it.runIf(process.platform === "win32")("trusts the opencode module before verification after an npm upgrade", async () => {
       respondVersionSequence([V2_0_6, V2_0_7]);
       fetchMock.mockResolvedValue(jsonResponse({ version: "2.0.7" }));
       let execFileCallsAtTrust = -1;
@@ -1654,7 +1657,7 @@ describe("OpenCodeUpdateService", () => {
       expect(execFileCallsAtTrust).toBe(1);
     });
 
-    it("keeps the upgrade result when the trust command fails", async () => {
+    it.runIf(process.platform === "win32")("keeps the upgrade result when the trust command fails", async () => {
       respondVersionSequence([V2_0_6, V2_0_7]);
       fetchMock.mockResolvedValue(jsonResponse({ version: "2.0.7" }));
       const execUpgrade = vi.fn(async (file: string, args: string[]) => {
@@ -1699,7 +1702,7 @@ describe("OpenCodeUpdateService", () => {
       ]);
     });
 
-    it("also trusts opencode after the NVM4306 remediation re-run", async () => {
+    it.runIf(process.platform === "win32")("also trusts opencode after the NVM4306 remediation re-run", async () => {
       respondVersionSequence([V2_0_6, V2_0_7]);
       fetchMock.mockResolvedValue(jsonResponse({ version: "2.0.7" }));
       let upgradeRuns = 0;
@@ -1742,7 +1745,7 @@ describe("OpenCodeUpdateService", () => {
       ]);
     });
 
-    it("trusts the opencode module after an npm-family install", async () => {
+    it.runIf(process.platform === "win32")("trusts the opencode module after an npm-family install", async () => {
       respondVersion(V2_0_7);
       const execUpgrade = vi.fn(async () => "done");
       const { service } = makeService({ exec: makeNvmExec(), execUpgrade });
@@ -1779,7 +1782,7 @@ describe("OpenCodeUpdateService", () => {
       ]);
     });
 
-    it("self-heals a firewall-blocked probe during a check", async () => {
+    it.runIf(process.platform === "win32")("self-heals a firewall-blocked probe during a check", async () => {
       let healed = false;
       mockExecFile.mockImplementation((...args: unknown[]) => {
         if (!healed) {
@@ -1812,7 +1815,7 @@ describe("OpenCodeUpdateService", () => {
       );
     });
 
-    it("keeps the disabled verdict when the self-heal trust fails", async () => {
+    it.runIf(process.platform === "win32")("keeps the disabled verdict when the self-heal trust fails", async () => {
       failVersion();
       const execUpgrade = vi.fn(async () => {
         throw new Error("firewall subcommand missing");
@@ -2041,7 +2044,7 @@ describe("OpenCodeUpdateService", () => {
       );
     });
 
-    it("resolves the absolute binary path so curl installs detect correctly", async () => {
+    it.runIf(process.platform === "win32")("resolves the absolute binary path so curl installs detect correctly", async () => {
       // Path lookup uses `where` on win32 (the test host platform).
       const curlPath = "C:\\Users\\sage\\.opencode\\bin\\opencode.exe";
       const exec = vi.fn(async (file: string, args: string[]) => {

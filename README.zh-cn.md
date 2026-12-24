@@ -51,6 +51,9 @@
 - **OpenCode CLI Sidebar: Start OpenCode** - 手动启动 OpenCode
 - **OpenCode CLI Sidebar: Paste** - 粘贴文本到终端
 - **OpenCode CLI Sidebar: Focus Terminal** - 聚焦侧边栏终端
+- **OpenCode CLI Sidebar: Focus Editor** - 从侧边栏聚焦活动编辑器（无默认快捷键，如需要可在按键绑定中自行指定）
+- **OpenCode CLI Sidebar: Toggle Focus** - 在侧边栏终端与活动编辑器之间切换焦点（无默认快捷键，如需要可在按键绑定中自行指定）
+- **OpenCode CLI Sidebar: Open OpenCode CLI Settings** - 显示侧边栏并打开 `~/.config/opencode/cli.json` 的 TUI 设置弹窗
 
 ### 文件引用命令
 
@@ -126,7 +129,7 @@
 
 ## OpenCode CLI 设置
 
-快捷键按钮旁会出现 **OpenCode CLI 设置** 按钮（在快捷键与扩展设置之间），用于编辑 `cli.json` 中的 TUI 配置。
+快捷键按钮旁会出现 **OpenCode CLI 设置** 按钮（在快捷键与扩展设置之间），用于编辑 `cli.json` 中的 TUI 配置。也可以在命令面板运行 `OpenCode CLI Sidebar: Open OpenCode CLI Settings` 打开同一个弹窗。
 
 - 按分组展示：外观、输入与滚动、会话展示、标签、差异视图、终端、通知与声音、Mini 模式、调试与实验、插件
 - 侧栏只用于定位到对应分组；内容区一次铺开全部设置

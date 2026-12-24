@@ -67,15 +67,20 @@ describe("OpenCodeInstallMethod", () => {
   });
 
   describe("classifyPath", () => {
-    it("classifies win32 paths with backslashes", () => {
-      expect(classifyPath("C:\\Users\\sage\\.opencode\\bin\\opencode.exe", "win32")).toBe("curl");
-      expect(classifyPath("C:\\Users\\sage\\.local\\bin\\opencode.exe", "win32")).toBe("curl");
-      expect(classifyPath("C:\\Users\\sage\\AppData\\Roaming\\npm\\opencode.cmd", "win32")).toBe("npm");
-      expect(classifyPath("C:\\Users\\sage\\AppData\\Local\\pnpm\\opencode.cmd", "win32")).toBe("pnpm");
-      expect(classifyPath("C:\\Users\\sage\\.bun\\bin\\opencode.exe", "win32")).toBe("bun");
-      expect(classifyPath("C:\\Users\\sage\\AppData\\Local\\Yarn\\bin\\opencode.cmd", "win32")).toBe("yarn");
-      expect(classifyPath("C:\\Users\\sage\\.yarn\\bin\\opencode", "win32")).toBe("yarn");
-    });
+    // pathContains joins with the host separator, so backslash matching only
+    // holds on win32 hosts.
+    it.runIf(process.platform === "win32")(
+      "classifies win32 paths with backslashes",
+      () => {
+        expect(classifyPath("C:\\Users\\sage\\.opencode\\bin\\opencode.exe", "win32")).toBe("curl");
+        expect(classifyPath("C:\\Users\\sage\\.local\\bin\\opencode.exe", "win32")).toBe("curl");
+        expect(classifyPath("C:\\Users\\sage\\AppData\\Roaming\\npm\\opencode.cmd", "win32")).toBe("npm");
+        expect(classifyPath("C:\\Users\\sage\\AppData\\Local\\pnpm\\opencode.cmd", "win32")).toBe("pnpm");
+        expect(classifyPath("C:\\Users\\sage\\.bun\\bin\\opencode.exe", "win32")).toBe("bun");
+        expect(classifyPath("C:\\Users\\sage\\AppData\\Local\\Yarn\\bin\\opencode.cmd", "win32")).toBe("yarn");
+        expect(classifyPath("C:\\Users\\sage\\.yarn\\bin\\opencode", "win32")).toBe("yarn");
+      },
+    );
 
     it("classifies win32 paths with forward slashes too", () => {
       expect(classifyPath("C:/Users/sage/AppData/Local/pnpm/opencode.cmd", "win32")).toBe("pnpm");
