@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { l10n } from "../i18n";
 import { TerminalProvider } from "../providers/TerminalProvider";
@@ -38,6 +39,9 @@ import { MagpieReadinessGate } from "../services/MagpieReadinessGate";
 import { OpenCodeReadiness } from "../services/OpenCodeReadiness";
 import { StartupCoordinator } from "../services/StartupCoordinator";
 import { IdeContextServer } from "../services/ideContext/IdeContextServer";
+import { NotificationService } from "../services/notifications/NotificationService";
+import { createNotificationClaimStore } from "../services/notifications/NotificationClaimStore";
+import { SystemNotifier } from "../services/notifications/SystemNotifier";
 import { PortManager } from "../services/PortManager";
 import {
   getConfiguredClientKind,
@@ -95,6 +99,7 @@ export class ExtensionLifecycle {
   private backendRegistry: TerminalBackendRegistry | undefined;
   private ideContextServer: IdeContextServer | undefined;
   private opencodeUpdateService: OpenCodeUpdateService | undefined;
+  private notificationService: NotificationService | undefined;
   private configSyncService: ConfigSyncService | undefined;
   private openCodeReadiness: OpenCodeReadiness | undefined;
   private startupCoordinator: StartupCoordinator | undefined;
@@ -408,6 +413,34 @@ export class ExtensionLifecycle {
         },
       };
 
+      const notificationClickPath = "/notify";
+      const notificationClickUri = `vscode://${context.extension.id}${notificationClickPath}`;
+      const notificationService = new NotificationService({
+        logger,
+        notifier: new SystemNotifier({ appName: vscode.env.appName }),
+        claimEvent: createNotificationClaimStore(
+          path.join(os.tmpdir(), "opencode-cli-sidebar-notifications"),
+        ).claim,
+        clickUri: notificationClickUri,
+        getWorkspaceName: () => vscode.workspace.name,
+        windowFocused: vscode.window.state.focused,
+      });
+      this.notificationService = notificationService;
+      context.subscriptions.push(notificationService);
+      context.subscriptions.push(
+        vscode.window.onDidChangeWindowState((state) => {
+          notificationService.setWindowFocused(state.focused);
+        }),
+        // Toast clicks use protocol activation; this brings the sidebar up.
+        vscode.window.registerUriHandler({
+          handleUri: (uri) => {
+            if (uri.path === notificationClickPath) {
+              void vscode.commands.executeCommand("opencode-cli-sidebar.focus");
+            }
+          },
+        }),
+      );
+
       this.tuiProvider = new TerminalProvider(
         context,
         this.terminalManager,
@@ -421,6 +454,7 @@ export class ExtensionLifecycle {
         openCodeChangelogService,
         changelogTranslationService,
         launchGate,
+        notificationService,
       );
 
       this.tuiProviderRegistration?.dispose();
@@ -1026,6 +1060,11 @@ export class ExtensionLifecycle {
     if (this.tuiProvider) {
       this.tuiProvider.dispose();
       this.tuiProvider = undefined;
+    }
+
+    if (this.notificationService) {
+      this.notificationService.dispose();
+      this.notificationService = undefined;
     }
 
     if (this.terminalManager) {

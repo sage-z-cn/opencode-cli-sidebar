@@ -7,6 +7,15 @@ export const ViewColumn = {
 };
 
 export const window = {
+  state: { focused: true },
+  onDidChangeWindowState: vi.fn((listener: Function) => {
+    void listener;
+    return { dispose: vi.fn() };
+  }),
+  registerUriHandler: vi.fn((handler: unknown) => {
+    void handler;
+    return { dispose: vi.fn() };
+  }),
   showInformationMessage: vi.fn(),
   showErrorMessage: vi.fn(),
   showWarningMessage: vi.fn(),
@@ -228,6 +237,7 @@ export class TabInputText {
 }
 
 export const env = {
+  appName: "Visual Studio Code",
   shell: "/bin/bash",
   openExternal: vi.fn(),
   clipboard: {

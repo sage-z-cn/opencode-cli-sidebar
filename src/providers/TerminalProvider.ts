@@ -56,6 +56,7 @@ import {
   type ReferencePathStyle,
 } from "./relativeReference";
 import { WebviewRequestRouter } from "./WebviewRequestRouter";
+import type { NotificationService } from "../services/notifications/NotificationService";
 import { renderWebviewHtml } from "./webviewHtml";
 import { NativeTerminalManager } from "../services/NativeTerminalManager";
 import type { LaunchGate } from "../services/LaunchGate";
@@ -133,6 +134,7 @@ export class TerminalProvider
     changelogService?: OpenCodeChangelogService,
     changelogTranslationService?: ChangelogTranslationService,
     launchGate?: LaunchGate,
+    private readonly notificationService?: NotificationService,
   ) {
     this.contextSharingService = new ContextSharingService();
     this.opencodeOperator = new OpenCodeToolOperator();
@@ -164,6 +166,8 @@ export class TerminalProvider
           void this.switchToInstance(instanceId);
         },
         requestStartOpenCode: () => this.startOpenCode(),
+        onV2ConnectionChanged: (connection) =>
+          this.notificationService?.setConnection(connection),
       },
       this.nativeTerminalManager,
       this.ideContextServer,
@@ -232,6 +236,8 @@ export class TerminalProvider
       requestOpenCodeClientState: () => this.postOpenCodeClientState(),
       resetExtensionSetting: (key, scope) =>
         this.resetExtensionSetting(key, scope),
+      setWebviewFocused: (focused) => this.setWebviewFocused(focused),
+      testNotification: () => this.testNotification(),
       // The gate is owned by ExtensionLifecycle, which also registers the
       // skip command; routing the webview request through that command keeps
       // a single implementation instead of widening this provider's
@@ -373,6 +379,7 @@ export class TerminalProvider
 
     const visibilityListener = webviewView.onDidChangeVisibility(() => {
       if (!webviewView.visible) {
+        this.notificationService?.setSidebarFocused(false);
         return;
       }
 
@@ -398,7 +405,10 @@ export class TerminalProvider
         visibilityListener.dispose();
       }
     });
-    webviewView.onDidDispose(() => visibilityListener.dispose());
+    webviewView.onDidDispose(() => {
+      visibilityListener.dispose();
+      this.notificationService?.setSidebarFocused(false);
+    });
 
     if (webviewView.visible && !this.isStarted()) {
       if (this.getNativeRestoreRecord()) {
@@ -779,6 +789,27 @@ export class TerminalProvider
       currentVersion: version,
     };
     this.postUpdateUiStatus(this.currentUpdateUiSnapshot());
+  }
+
+  /** Tracks whether the sidebar terminal currently has keyboard focus. */
+  public setWebviewFocused(focused: boolean): void {
+    this.notificationService?.setSidebarFocused(focused);
+  }
+
+  /** Settings dialog: show a notification now and report the outcome. */
+  public async testNotification(): Promise<void> {
+    const ok = this.notificationService
+      ? await this.notificationService.sendTestNotification()
+      : false;
+    if (ok) {
+      this.postWebviewMessage({ type: "notificationTestResult", ok: true });
+      return;
+    }
+    this.postWebviewMessage({
+      type: "notificationTestResult",
+      ok: false,
+      error: l10n.t("Could not show the system notification."),
+    });
   }
 
   /** Clears one layer's value so the setting falls back to the next layer. */
@@ -2171,6 +2202,7 @@ export class TerminalProvider
     panel.onDidDispose(() => {
       if (this._panel === panel) {
         this._panel = undefined;
+        this.notificationService?.setSidebarFocused(false);
         if (this._view) {
           this.postTerminalConfig();
         }

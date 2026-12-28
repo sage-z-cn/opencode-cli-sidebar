@@ -58,6 +58,8 @@ interface GroupDef {
   settings: SettingDef[];
   /** Config sync is a pointer to its own panel, not an editable group. */
   sync?: boolean;
+  /** Shows a button that asks the host to raise a test notification. */
+  testNotification?: boolean;
 }
 
 const SEVERITIES: EnumOption[] = [
@@ -126,6 +128,79 @@ const GROUPS: GroupDef[] = [
           { value: "attachment", label: "Attachment" },
           { value: "path", label: "Path text" },
         ],
+      },
+    ],
+  },
+  {
+    id: "notifications",
+    label: "Notifications",
+    intro: "System notifications when OpenCode needs attention.",
+    testNotification: true,
+    settings: [
+      {
+        key: "notify.enabled",
+        kind: "boolean",
+        label: "System notifications",
+        desc: "Show a native system notification when OpenCode needs attention.",
+      },
+      {
+        key: "notify.skipWhenFocused",
+        kind: "boolean",
+        label: "Skip while VS Code is focused",
+        desc: "Do not show notifications while this VS Code window is in the foreground. Notifications still appear when you switch to another app or another VS Code window.",
+      },
+      {
+        key: "notify.focusRule",
+        kind: "enum",
+        label: "When to notify",
+        desc: "Choose when system notifications are shown.",
+        options: [
+          { value: "unfocused", label: "Only when the sidebar is not focused" },
+          { value: "always", label: "Always" },
+        ],
+      },
+      {
+        key: "notify.onDone",
+        kind: "boolean",
+        label: "Session finished",
+        desc: "Notify when a session finishes or is interrupted.",
+      },
+      {
+        key: "notify.onError",
+        kind: "boolean",
+        label: "Session failed",
+        desc: "Notify when a session fails. Usage-limit errors are skipped.",
+      },
+      {
+        key: "notify.onInput",
+        kind: "boolean",
+        label: "Needs input",
+        desc: "Notify when OpenCode asks for permission or user input.",
+      },
+      {
+        key: "notify.sound",
+        kind: "boolean",
+        label: "Notification sound",
+        desc: "Let the system play its notification sound. Off keeps notifications silent.",
+      },
+      {
+        key: "notify.duration",
+        kind: "enum",
+        label: "Notification duration",
+        desc: "How long notifications stay on screen. Auto chooses long when the session took at least the configured threshold, short otherwise.",
+        options: [
+          { value: "auto", label: "Auto (by session duration)" },
+          { value: "long", label: "Long notification" },
+          { value: "short", label: "Short notification" },
+        ],
+      },
+      {
+        key: "notify.longAfterSeconds",
+        kind: "number",
+        label: "Auto long threshold (seconds)",
+        desc: "In Auto mode, sessions that took at least this many seconds send a long notification; shorter ones send a short notification.",
+        min: 1,
+        max: 86400,
       },
     ],
   },
@@ -501,11 +576,19 @@ function syncPaneHtml(): string {
   </div>`;
 }
 
+function notifyTestHtml(): string {
+  return `<div class="eset-sync">
+    <div class="eset-sync-title">${escapeHtml(tr("Test notification"))}</div>
+    <div class="eset-sync-text">${escapeHtml(tr("Send a test notification to check that your system shows it."))}</div>
+    <button type="button" class="eset-btn eset-btn--secondary" data-eset-test-notify>${escapeHtml(tr("Send test notification"))}</button>
+  </div>`;
+}
+
 function paneHtml(group: GroupDef): string {
   const on = group.id === state.activeGroup ? " is-on" : "";
   const body = group.sync
     ? syncPaneHtml()
-    : `${group.intro ? `<div class="eset-group-intro">${escapeHtml(tr(group.intro))}</div>` : ""}${group.settings.map(rowHtml).join("")}`;
+    : `${group.intro ? `<div class="eset-group-intro">${escapeHtml(tr(group.intro))}</div>` : ""}${group.settings.map(rowHtml).join("")}${group.testNotification ? notifyTestHtml() : ""}`;
   return `<div class="eset-pane${on}" data-eset-pane="${group.id}">${body}</div>`;
 }
 
@@ -958,6 +1041,11 @@ function wireEvents(): void {
     if (target.closest("[data-eset-open-sync]")) {
       closeDialog();
       openSyncPanel("general");
+      return;
+    }
+    if (target.closest("[data-eset-test-notify]")) {
+      setStatus("idle", tr("Sending…"));
+      postMessage({ type: "testNotification" });
     }
   });
 
@@ -1023,6 +1111,23 @@ export function applyExtensionSettingsData(
   renderScope();
   setLoading(false);
   applyAllValues();
+}
+
+/** Result of the test notification button. */
+export function handleNotificationTestResult(
+  message: Extract<HostMessage, { type: "notificationTestResult" }>,
+): void {
+  if (!ensureInit()) {
+    return;
+  }
+  if (message.ok) {
+    setStatus("ok", tr("Test notification sent"));
+    return;
+  }
+  setStatus(
+    "error",
+    message.error?.trim() || tr("Could not show the system notification."),
+  );
 }
 
 /** Per-write feedback: a failure keeps the stored value and names the row. */

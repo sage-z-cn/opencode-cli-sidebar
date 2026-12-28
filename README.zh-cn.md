@@ -19,6 +19,7 @@
 - **多种发送方式**：粘贴图片、按住 Shift 拖放文件，或使用资源管理器、编辑器与选项卡右键菜单。
 - **辅助侧边栏**：将终端停靠在编辑器旁，实现分屏工作流。
 - **快捷键与 CLI 设置**：在侧边栏编辑 TUI 快捷键与 `cli.json` 选项。
+- **系统原生通知**：会话结束、失败或需要输入时弹出系统通知，不依赖内嵌终端对通知序列的支持。
 - **高度可配置**：命令、参数、字体、Shell、HTTP 超时等均可调整。
 - **magpie 启动等待**：可选地在启动前等待本机 magpie 网关，带超时上限与跳过操作。
 
@@ -222,6 +223,22 @@
 | `opencode-cli-sidebar.logLevel`                  | string | `"info"`               | 日志级别：`debug`、`info`、`warn`、`error` |
 | `opencode-cli-sidebar.maxDiagnosticLength`       | number | `500`                  | 诊断消息最大长度（100-2000）              |
 | `opencode-cli-sidebar.codeActionSeverities`      | array  | `["error", "warning"]` | 触发代码操作的诊断严重级别                |
+
+### 通知设置
+
+| 设置                                          | 类型    | 默认值        | 描述                                                                          |
+| --------------------------------------------- | ------- | ------------- | ----------------------------------------------------------------------------- |
+| `opencode-cli-sidebar.notify.enabled`         | boolean | `true`        | OpenCode 需要关注时弹出系统原生通知                                           |
+| `opencode-cli-sidebar.notify.skipWhenFocused` | boolean | `true`        | 当前 VS Code 窗口处于前台时不通知；切换到其他程序或其他 VS Code 窗口后才通知  |
+| `opencode-cli-sidebar.notify.focusRule`       | string  | `"unfocused"` | `unfocused`：仅在侧边栏终端未聚焦时通知；`always`：每个已启用事件都通知（关闭 `skipWhenFocused` 时生效） |
+| `opencode-cli-sidebar.notify.onDone`          | boolean | `true`        | 会话结束或被中断时通知                                                        |
+| `opencode-cli-sidebar.notify.onError`         | boolean | `true`        | 会话失败时通知（额度类错误不通知）                                            |
+| `opencode-cli-sidebar.notify.onInput`         | boolean | `true`        | OpenCode 请求权限或用户输入时通知                                             |
+| `opencode-cli-sidebar.notify.sound`           | boolean | `false`       | 播放系统通知提示音；关闭则静音                                                |
+| `opencode-cli-sidebar.notify.duration`        | string  | `"auto"`      | `auto`：会话耗时达到阈值发长通知，否则发短通知；`long`：始终长通知；`short`：始终短通知 |
+| `opencode-cli-sidebar.notify.longAfterSeconds`| number  | `300`         | `auto` 模式下，会话耗时达到该秒数时发送长通知                                 |
+
+以上设置对应侧边栏设置弹窗中的「通知」分组，该分组还带「发送测试通知」按钮。通知由扩展监听 OpenCode v2 事件流后直接发送（Windows toast、macOS `osascript`、Linux `notify-send`），不经过终端，因此不依赖所配置的 shell 与终端实现。点击 Windows 通知会聚焦侧边栏。原生通知不可用时会回退为 VS Code 通知。
 
 ### Magpie 联动
 

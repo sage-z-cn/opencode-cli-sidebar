@@ -10,6 +10,7 @@ import { showMagpieWaitTimeout } from "../startup-status";
 import {
   applyExtensionSettingsData,
   handleExtensionSettingsSaveResult,
+  handleNotificationTestResult,
 } from "../extension-settings";
 
 export interface MessageHandlerCallbacks {
@@ -307,6 +308,10 @@ export function createMessageHandler(
 
         case "extensionSettingsSaveResult":
           handleExtensionSettingsSaveResult(message);
+          break;
+
+        case "notificationTestResult":
+          handleNotificationTestResult(message);
           break;
       }
     },

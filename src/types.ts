@@ -200,7 +200,11 @@ export type WebviewMessage =
       scope: ExtensionSettingsScope;
     }
   /** Drop one layer's value so the setting falls back to the next layer. */
-  | { type: "resetExtensionSetting"; key: string; scope: ExtensionSettingsScope };
+  | { type: "resetExtensionSetting"; key: string; scope: ExtensionSettingsScope }
+  /** Sidebar webview gained or lost document focus; drives notification focus gating. */
+  | { type: "webviewFocus"; focused: boolean }
+  /** Settings dialog: show a notification now to verify the OS displays them. */
+  | { type: "testNotification" };
 
 export const ALLOWED_IMAGE_TYPES = [
   "image/png",
@@ -400,6 +404,8 @@ export type HostMessage =
   | { type: "extensionSettingsData"; settings: ExtensionSettingsSnapshot }
   /** Per-control write feedback; failures carry a short reason. */
   | { type: "extensionSettingsSaveResult"; ok: boolean; key?: string; error?: string }
+  /** Outcome of the settings dialog's test notification button. */
+  | { type: "notificationTestResult"; ok: boolean; error?: string }
   /** OpenCode session (re)started; cli.json plugin version pins are now active. */
   | { type: "openCodeSessionStarted" }
   /** Single push channel driving the OpenCode self-update UI. */

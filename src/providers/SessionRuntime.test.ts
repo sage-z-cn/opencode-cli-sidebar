@@ -110,6 +110,11 @@ describe("SessionRuntime (native-only)", () => {
     /** Leave the real readiness poll loop in place. */
     stubHttpPolling?: boolean;
     launchGate?: LaunchGate;
+    onV2ConnectionChanged?: (
+      connection:
+        | { baseUrl: string; password?: string; directory?: string }
+        | undefined,
+    ) => void;
   }): SessionRuntime {
     const runtime = new SessionRuntime(
       terminalManager,
@@ -125,6 +130,7 @@ describe("SessionRuntime (native-only)", () => {
         postMessage: mockPostMessage as (message: unknown) => void,
         onActiveInstanceChanged: mockOnActiveInstanceChanged as (instanceId: string) => void,
         requestStartOpenCode: mockRequestStartOpenCode as () => Promise<void>,
+        onV2ConnectionChanged: overrides?.onV2ConnectionChanged,
       },
       nativeTerminalManager,
       overrides?.ideContextServer,
@@ -745,6 +751,38 @@ describe("SessionRuntime (native-only)", () => {
 
     const id = runtime.resolveInstanceIdFromSessionId("nonexistent");
     expect(id).toBe("ai-sidebar-terminal-main");
+  });
+
+  it("reports the v2 service connection to listeners and clears it on reset", async () => {
+    instanceStore.upsert({
+      config: { id: "default" },
+      runtime: { terminalKey: "default" },
+      state: "disconnected",
+    });
+    const cliCompat = await import("../services/OpenCodeCliCompat");
+    vi.mocked(cliCompat.resolveOpenCodeV2Service).mockResolvedValue({
+      url: "http://127.0.0.1:49374",
+      port: 49374,
+      password: "pw",
+    });
+    const onV2ConnectionChanged = vi.fn();
+    sessionRuntime = createSessionRuntime({ onV2ConnectionChanged });
+    vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+      get: vi.fn((_key: string, defaultValue?: unknown) => defaultValue),
+      update: vi.fn(),
+    } as any);
+
+    await sessionRuntime.startOpenCode();
+
+    expect(onV2ConnectionChanged).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:49374",
+      password: "pw",
+      directory: expect.any(String),
+    });
+
+    sessionRuntime.resetState();
+
+    expect(onV2ConnectionChanged).toHaveBeenLastCalledWith(undefined);
   });
 
   it("reports started state after startDefaultSession", async () => {

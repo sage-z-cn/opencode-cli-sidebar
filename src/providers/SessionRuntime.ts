@@ -38,6 +38,7 @@ import type {
   BackendLaunchPlan,
 } from "../services/terminalBackends";
 import { NativeTerminalManager } from "../services/NativeTerminalManager";
+import type { OpenCodeEventConnection } from "../services/notifications/OpenCodeEventStream";
 import type { StartupGateOutcome } from "../services/StartupCoordinator";
 import type { LaunchGate } from "../services/LaunchGate";
 
@@ -58,6 +59,11 @@ interface SessionRuntimeCallbacks {
   postMessage: (message: unknown) => void;
   onActiveInstanceChanged: (instanceId: InstanceId) => void;
   requestStartOpenCode: () => Promise<void>;
+  /**
+   * Reports the active OpenCode v2 service endpoint (or `undefined` when it is
+   * not attached) so extension-side features can subscribe to the event feed.
+   */
+  onV2ConnectionChanged?: (connection: OpenCodeEventConnection | undefined) => void;
 }
 
 export interface SessionState {
@@ -272,6 +278,7 @@ export class SessionRuntime {
       } else {
         this.scheduleOpenCodeV2Attach(command);
       }
+      this.notifyV2ConnectionChanged();
 
       if (this.lastKnownCols && this.lastKnownRows) {
         this.terminalManager.resizeTerminal(
@@ -534,6 +541,7 @@ export class SessionRuntime {
         );
         this.httpAvailable = false;
       }
+      this.notifyV2ConnectionChanged();
 
       return { ...this.session };
     } finally {
@@ -679,6 +687,7 @@ export class SessionRuntime {
     this.httpAvailable = false;
     this.apiClient = undefined;
     this.translationConnection = undefined;
+    this.notifyV2ConnectionChanged();
     this.openCodeCliMajor = undefined;
     if (this.openCodeMajorRetryTimer) {
       clearTimeout(this.openCodeMajorRetryTimer);
@@ -912,6 +921,7 @@ export class SessionRuntime {
             directory: workspacePath,
           };
           this.openCodeCliMajor = 2;
+          this.notifyV2ConnectionChanged();
           this.notifyActiveSession();
           void this.pollForHttpReadiness();
         });
@@ -925,6 +935,23 @@ export class SessionRuntime {
    */
   public isOpenCodeV2Active(): boolean {
     return (this.openCodeCliMajor ?? 0) >= 2;
+  }
+
+  /**
+   * Reports the current OpenCode v2 endpoint to listeners. Duplicate reports
+   * are harmless: consumers compare the endpoint before resubscribing.
+   */
+  private notifyV2ConnectionChanged(): void {
+    const connection = this.translationConnection;
+    this.callbacks.onV2ConnectionChanged?.(
+      connection
+        ? {
+            baseUrl: connection.baseUrl,
+            password: connection.password,
+            directory: connection.directory,
+          }
+        : undefined,
+    );
   }
 
   private notifyActiveSession(): void {
@@ -952,6 +979,8 @@ export class SessionRuntime {
       this.terminalManager.killTerminal(this.session.terminalKey);
     }
     this.session = undefined;
+    this.translationConnection = undefined;
+    this.notifyV2ConnectionChanged();
     // Stop our editor-context WS server and clean up its lock file. Async but
     // fire-and-forget: extension deactivation has a short window.
     void this.ideContextServer?.stop();
@@ -1002,6 +1031,7 @@ export class SessionRuntime {
     this.httpAvailable = false;
     this.apiClient = undefined;
     this.translationConnection = undefined;
+    this.notifyV2ConnectionChanged();
     this.activeLaunchCommand = undefined;
   }
 

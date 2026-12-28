@@ -151,6 +151,17 @@ export function initTerminal(
   container.addEventListener("focusin", refreshTerminal);
   container.addEventListener("click", refreshTerminal);
 
+  // Sidebar focus is reported to the host so extension notifications know
+  // whether the user is already looking at the terminal. `document.hasFocus()`
+  // is false while the webview is hidden or another view has keyboard focus.
+  const reportWebviewFocus = (): void => {
+    postMessage({ type: "webviewFocus", focused: document.hasFocus() });
+  };
+  window.addEventListener("focus", reportWebviewFocus);
+  window.addEventListener("blur", reportWebviewFocus);
+  document.addEventListener("visibilitychange", reportWebviewFocus);
+  reportWebviewFocus();
+
   // Suppress the browser/webview native context menu on right-click.
   // We intentionally do NOT call triggerPaste or show any custom menu
   // here: OpenCode and other TUIs own the right-click behavior (they
@@ -232,6 +243,9 @@ export function initTerminal(
     backgroundSync.dispose();
     cleanupResize();
     cleanupVisibility();
+    window.removeEventListener("focus", reportWebviewFocus);
+    window.removeEventListener("blur", reportWebviewFocus);
+    document.removeEventListener("visibilitychange", reportWebviewFocus);
     container.removeEventListener("contextmenu", contextMenuSuppressor);
     container.removeEventListener("focusin", refreshTerminal);
     container.removeEventListener("click", refreshTerminal);

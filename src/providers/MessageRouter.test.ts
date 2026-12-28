@@ -149,6 +149,8 @@ describe("MessageRouter", () => {
       requestExtensionSettingsData: vi.fn(async () => undefined),
       updateExtensionSetting: vi.fn(async () => undefined),
       resetExtensionSetting: vi.fn(async () => undefined),
+      setWebviewFocused: vi.fn(),
+      testNotification: vi.fn(async () => undefined),
     };
   }
 
@@ -443,6 +445,16 @@ describe("MessageRouter", () => {
       "fontFamily",
       "workspace",
     );
+  });
+
+  it("routes sidebar focus reports and test notification requests", async () => {
+    await router.handleMessage({ type: "webviewFocus", focused: true });
+    await router.handleMessage({ type: "webviewFocus", focused: "yes" } as never);
+    await router.handleMessage({ type: "testNotification" });
+
+    expect(provider.setWebviewFocused).toHaveBeenCalledTimes(1);
+    expect(provider.setWebviewFocused).toHaveBeenCalledWith(true);
+    expect(provider.testNotification).toHaveBeenCalledTimes(1);
   });
 
   it("drops extension settings messages with invalid payload shapes", async () => {

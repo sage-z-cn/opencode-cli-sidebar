@@ -134,6 +134,44 @@ const configurationSpecs: Record<string, ConfigurationSpec> = {
     defaultValue: 24,
     minimum: 1,
   },
+  "opencode-cli-sidebar.notify.enabled": {
+    type: "boolean",
+    defaultValue: true,
+  },
+  "opencode-cli-sidebar.notify.skipWhenFocused": {
+    type: "boolean",
+    defaultValue: true,
+  },
+  "opencode-cli-sidebar.notify.focusRule": {
+    type: "string",
+    defaultValue: "unfocused",
+    enumValues: ["unfocused", "always"],
+  },
+  "opencode-cli-sidebar.notify.onDone": {
+    type: "boolean",
+    defaultValue: true,
+  },
+  "opencode-cli-sidebar.notify.onError": {
+    type: "boolean",
+    defaultValue: true,
+  },
+  "opencode-cli-sidebar.notify.onInput": {
+    type: "boolean",
+    defaultValue: true,
+  },
+  "opencode-cli-sidebar.notify.sound": {
+    type: "boolean",
+    defaultValue: false,
+  },
+  "opencode-cli-sidebar.notify.duration": {
+    type: "string",
+    defaultValue: "auto",
+    enumValues: ["auto", "long", "short"],
+  },
+  "opencode-cli-sidebar.notify.longAfterSeconds": {
+    type: "number",
+    defaultValue: 300,
+  },
 };
 
 function assertConfigurationProperty(
@@ -167,12 +205,12 @@ function assertConfigurationProperty(
 }
 
 suite("Comprehensive configuration contributions", () => {
-  test("contributes exactly the expected 25 configuration properties", async () => {
+  test("contributes exactly the expected 31 configuration properties", async () => {
     const extension = await activateExtension();
     const properties = getConfigurationProperties(extension);
     const expectedPropertyIds = Object.keys(configurationSpecs).sort();
 
-    assert.strictEqual(expectedPropertyIds.length, 25);
+    assert.strictEqual(expectedPropertyIds.length, 31);
     assert.deepStrictEqual(Object.keys(properties).sort(), expectedPropertyIds);
   });
 

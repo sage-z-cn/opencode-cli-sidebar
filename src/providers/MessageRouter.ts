@@ -98,6 +98,10 @@ export interface MessageRouterProviderBridge {
     key: string,
     scope: ExtensionSettingsScope,
   ): Promise<void>;
+  /** Sidebar webview focus changes; drives notification focus gating. */
+  setWebviewFocused?: (focused: boolean) => void;
+  /** Settings dialog: show a test notification and report the result. */
+  testNotification?: () => Promise<void>;
   selectOpenCodeClient(client: OpenCodeClientKind): Promise<void>;
   requestOpenCodeClientState(): Promise<void>;
   skipPreStartSync?: () => boolean;
@@ -367,6 +371,14 @@ export class MessageRouter {
             message.scope,
           );
         }
+        break;
+      case "webviewFocus":
+        if (typeof message.focused === "boolean") {
+          this.provider.setWebviewFocused?.(message.focused);
+        }
+        break;
+      case "testNotification":
+        await this.provider.testNotification?.();
         break;
       /* ===================== WebDAV config sync ===================== */
       case "requestWebdavSyncData":

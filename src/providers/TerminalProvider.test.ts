@@ -109,6 +109,7 @@ describe("TerminalProvider", () => {
     instanceStore?: InstanceStore;
     updateService?: OpenCodeUpdateService;
     changelogService?: unknown;
+    notificationService?: unknown;
   }): TerminalProvider {
     const context = new vscode.ExtensionContext();
     providerContext = context;
@@ -124,6 +125,9 @@ describe("TerminalProvider", () => {
       undefined,
       options?.updateService,
       options?.changelogService as any,
+      undefined,
+      undefined,
+      options?.notificationService as any,
     );
   }
 
@@ -442,7 +446,69 @@ describe("TerminalProvider", () => {
     expect(message).toBeDefined();
     expect(message.settings.hasWorkspace).toBe(false);
     expect(message.settings.defaults.focusIndicatorMode).toBe("bottomBorder");
-    expect(Object.keys(message.settings.values)).toHaveLength(27);
+    expect(Object.keys(message.settings.values)).toHaveLength(36);
+    expect(message.settings.defaults["notify.enabled"]).toBe(true);
+    expect(message.settings.defaults["notify.skipWhenFocused"]).toBe(true);
+    expect(message.settings.defaults["notify.focusRule"]).toBe("unfocused");
+    expect(message.settings.defaults["notify.duration"]).toBe("auto");
+    expect(message.settings.defaults["notify.longAfterSeconds"]).toBe(300);
+  });
+
+  it("forwards sidebar focus reports to the notification service", () => {
+    mockConfiguration();
+    const notificationService = {
+      setSidebarFocused: vi.fn(),
+      setConnection: vi.fn(),
+      sendTestNotification: vi.fn(async () => true),
+    };
+    provider = createProvider({ notificationService });
+    resolveProvider(provider);
+
+    provider.setWebviewFocused(true);
+    provider.setWebviewFocused(false);
+
+    expect(notificationService.setSidebarFocused).toHaveBeenNthCalledWith(1, true);
+    expect(notificationService.setSidebarFocused).toHaveBeenNthCalledWith(2, false);
+  });
+
+  it("posts the test notification result", async () => {
+    mockConfiguration();
+    const notificationService = {
+      setSidebarFocused: vi.fn(),
+      setConnection: vi.fn(),
+      sendTestNotification: vi.fn(async () => true),
+    };
+    provider = createProvider({ notificationService });
+    const { view } = resolveProvider(provider);
+
+    await provider.testNotification();
+
+    expect(view.webview.postMessage).toHaveBeenCalledWith({
+      type: "notificationTestResult",
+      ok: true,
+    });
+
+    notificationService.sendTestNotification.mockResolvedValueOnce(false);
+    await provider.testNotification();
+    expect(view.webview.postMessage).toHaveBeenCalledWith({
+      type: "notificationTestResult",
+      ok: false,
+      error: "Could not show the system notification.",
+    });
+  });
+
+  it("reports a failed test notification when no notification service is wired", async () => {
+    mockConfiguration();
+    provider = createProvider();
+    const { view } = resolveProvider(provider);
+
+    await provider.testNotification();
+
+    expect(view.webview.postMessage).toHaveBeenCalledWith({
+      type: "notificationTestResult",
+      ok: false,
+      error: "Could not show the system notification.",
+    });
   });
 
   it("persists an extension setting and pushes a success receipt with a fresh snapshot", async () => {

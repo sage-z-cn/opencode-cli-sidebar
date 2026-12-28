@@ -354,6 +354,71 @@
           "minimum": 1,
           "description": "%configuration.opencode-cli-sidebar.update.checkIntervalHours.description%"
         },
+        "opencode-cli-sidebar.notify.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.opencode-cli-sidebar.notify.enabled.description%"
+        },
+        "opencode-cli-sidebar.notify.skipWhenFocused": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.opencode-cli-sidebar.notify.skipWhenFocused.description%"
+        },
+        "opencode-cli-sidebar.notify.focusRule": {
+          "type": "string",
+          "enum": [
+            "unfocused",
+            "always"
+          ],
+          "enumDescriptions": [
+            "%configuration.opencode-cli-sidebar.notify.focusRule.unfocused.description%",
+            "%configuration.opencode-cli-sidebar.notify.focusRule.always.description%"
+          ],
+          "default": "unfocused",
+          "description": "%configuration.opencode-cli-sidebar.notify.focusRule.description%"
+        },
+        "opencode-cli-sidebar.notify.onDone": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.opencode-cli-sidebar.notify.onDone.description%"
+        },
+        "opencode-cli-sidebar.notify.onError": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.opencode-cli-sidebar.notify.onError.description%"
+        },
+        "opencode-cli-sidebar.notify.onInput": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.opencode-cli-sidebar.notify.onInput.description%"
+        },
+        "opencode-cli-sidebar.notify.sound": {
+          "type": "boolean",
+          "default": false,
+          "description": "%configuration.opencode-cli-sidebar.notify.sound.description%"
+        },
+        "opencode-cli-sidebar.notify.duration": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "long",
+            "short"
+          ],
+          "enumDescriptions": [
+            "%configuration.opencode-cli-sidebar.notify.duration.auto.description%",
+            "%configuration.opencode-cli-sidebar.notify.duration.long.description%",
+            "%configuration.opencode-cli-sidebar.notify.duration.short.description%"
+          ],
+          "default": "auto",
+          "description": "%configuration.opencode-cli-sidebar.notify.duration.description%"
+        },
+        "opencode-cli-sidebar.notify.longAfterSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "%configuration.opencode-cli-sidebar.notify.longAfterSeconds.description%"
+        },
         "opencode-cli-sidebar.magpie.waitForStartup": {
           "type": "boolean",
           "default": false,

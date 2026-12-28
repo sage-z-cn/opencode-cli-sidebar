@@ -116,6 +116,28 @@ export const EXTENSION_SETTINGS_CATALOG: Readonly<
     min: 200,
     max: 5000,
   },
+  "notify.enabled": { type: "boolean", default: true },
+  "notify.skipWhenFocused": { type: "boolean", default: true },
+  "notify.focusRule": {
+    type: "enum",
+    default: "unfocused",
+    values: ["unfocused", "always"],
+  },
+  "notify.onDone": { type: "boolean", default: true },
+  "notify.onError": { type: "boolean", default: true },
+  "notify.onInput": { type: "boolean", default: true },
+  "notify.sound": { type: "boolean", default: false },
+  "notify.duration": {
+    type: "enum",
+    default: "auto",
+    values: ["auto", "long", "short"],
+  },
+  "notify.longAfterSeconds": {
+    type: "number",
+    default: 300,
+    min: 1,
+    max: 86400,
+  },
 };
 
 function invalidValueError(): Error {

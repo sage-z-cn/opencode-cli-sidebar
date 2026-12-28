@@ -19,6 +19,7 @@ Embed the OpenCode AI coding agent in the VS Code sidebar with full terminal man
 - **Send anything**: Paste images, drag files with Shift, or use the Explorer, Editor, and tab context menus.
 - **Secondary sidebar**: Dock the terminal beside the editor for split-screen workflows.
 - **Keymap & CLI settings**: Edit TUI keybinds and `cli.json` options from the sidebar.
+- **Native notifications**: Get an OS notification when a session finishes, fails, or needs input, even though the embedded terminal ignores OpenCode's notification sequences.
 - **Configurable**: Command, arguments, font, shell, HTTP timeout, and more.
 - **magpie startup gate**: Optionally wait for the local magpie gateway before launching, with a bounded timeout and a skip action.
 
@@ -226,6 +227,22 @@ Available settings in VS Code settings (`Cmd+,` / `Ctrl+,`):
 | `opencode-cli-sidebar.logLevel`             | string | `"info"`               | Log level: `debug`, `info`, `warn`, `error` |
 | `opencode-cli-sidebar.maxDiagnosticLength`  | number | `500`                  | Maximum length of diagnostic messages (100-2000)    |
 | `opencode-cli-sidebar.codeActionSeverities` | array  | `["error", "warning"]` | Diagnostic severities that trigger code actions     |
+
+### Notification Settings
+
+| Setting                                          | Type    | Default        | Description                                                                 |
+| ------------------------------------------------ | ------- | -------------- | --------------------------------------------------------------------------- |
+| `opencode-cli-sidebar.notify.enabled`           | boolean | `true`         | Show a native system notification when OpenCode needs attention             |
+| `opencode-cli-sidebar.notify.skipWhenFocused`   | boolean | `true`         | Do not notify while this VS Code window is in the foreground; notify after switching to another app or another VS Code window |
+| `opencode-cli-sidebar.notify.focusRule`         | string  | `"unfocused"`  | `unfocused`: notify only while the sidebar terminal is not focused; `always`: notify for every enabled event (applies when `skipWhenFocused` is off) |
+| `opencode-cli-sidebar.notify.onDone`            | boolean | `true`         | Notify when a session finishes or is interrupted                            |
+| `opencode-cli-sidebar.notify.onError`           | boolean | `true`         | Notify when a session fails (usage-limit errors are skipped)                |
+| `opencode-cli-sidebar.notify.onInput`           | boolean | `true`         | Notify when OpenCode asks for permission or user input                      |
+| `opencode-cli-sidebar.notify.sound`             | boolean | `false`        | Let the system play its notification sound; off keeps notifications silent  |
+| `opencode-cli-sidebar.notify.duration`          | string  | `"auto"`       | `auto`: long when the session took at least the threshold, short otherwise; `long`: always long; `short`: always short |
+| `opencode-cli-sidebar.notify.longAfterSeconds`  | number  | `300`          | Under `auto`, sessions taking at least this many seconds send a long notification |
+
+These settings are grouped under **Notifications** in the in-sidebar settings dialog, which also has a **Send test notification** button. The extension sends the notification itself from OpenCode's v2 event feed (Windows toast, macOS `osascript`, Linux `notify-send`), so it does not depend on the terminal emulator or the shell. Clicking a Windows toast focuses the sidebar. When the native notifier is unavailable, the extension falls back to a VS Code notification.
 
 ### Magpie Integration
 

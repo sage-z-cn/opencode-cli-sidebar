@@ -79,6 +79,17 @@
 - `initialize()` skips its own startup pass when `preStartSync` is on: the launch pass plus its reconcile already cover the same tree.
 
 
+## Notifications
+
+- `src/services/notifications/` owns extension-side attention notifications: `OpenCodeEventStream` (SSE client for `GET /api/event`), `SystemNotifier` (Windows PowerShell WinRT toast, macOS `osascript`, Linux `notify-send`), `NotificationClaimStore` (global-storage file claim so sibling windows do not notify the same event twice), and `NotificationService` (settings, focus gating, built-in-plugin event rules, session title/parent lookups).
+- Notifications bypass the terminal on purpose: the embedded xterm.js drops OpenCode's OSC 777/9/99 sequences, OpenTUI never selects a notification protocol for it, and ConPTY focus records never reach either TUI. The service subscribes to the v2 event feed instead, so `SessionRuntime` must call `callbacks.onV2ConnectionChanged` whenever `translationConnection` is set or cleared.
+- Focus gating combines VS Code window focus (`window.state.focused` → `setWindowFocused`) with sidebar webview focus (`webviewFocus` message → `TerminalProvider.setWebviewFocused` → `setSidebarFocused`); the provider clears sidebar focus when the view is hidden or disposed. `notify.skipWhenFocused` (default on) suppresses notifications whenever the VS Code window is focused, regardless of sidebar focus; `focusRule` applies only when it is off.
+- Done and failure notification bodies append the last execution duration (`mm:ss` / `h:mm:ss`), taken from event `created` timestamps when `execution.started` was seen, otherwise from the session API's `time.busy` / `time.idle`.
+- Toast stay time: `notify.duration` is `auto` (long when execution duration reaches `notify.longAfterSeconds`, short otherwise; input prompts have no duration and stay short), `long`, or `short`. `SystemNotifier` maps long to Windows `duration="long"` and Linux `notify-send -t` (5000 / 25000 ms); macOS ignores it.
+- Notification titles are prefixed with the session's workspace name so notifications from different windows are distinguishable. The v2 event feed is global, so each window skips sessions whose `location.directory` does not match its connection directory; sessions in the current directory use `vscode.workspace.name`, other directories use the directory basename. Form prompts title themselves with the session name, falling back to the form title only when the session has none.
+- `NotificationClaimStore` lives in a shared OS temp directory so deduplication spans VS Code profiles and builds.
+- Settings live under `opencode-cli-sidebar.notify.*` in the extension settings dialog's Notifications tab, `ExtensionSettingsService`'s catalog, `package.json`, and both `package.nls*.json` files.
+
 ## Verification
 
 - Service tests are colocated as `*.test.ts`, with some older grouped tests under `src/services/__tests__`.
