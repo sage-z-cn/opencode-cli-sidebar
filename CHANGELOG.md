@@ -5,6 +5,10 @@ All notable changes to the "OpenCode CLI Sidebar" extension will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+#### 6.2.0
+**New Features**
+- **Notifications**: Send native system notifications from the extension when a task or session needs attention.
+
 #### 6.1.2
 **Bug Fixes**
 - **Terminal**: Canonicalize workspace working directory casing on Windows so terminals start in the correct folder.
