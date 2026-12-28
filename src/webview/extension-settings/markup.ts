@@ -38,8 +38,8 @@ export function renderExtensionSettingsModal(): string {
       </div>
     </div>
     <div class="eset-footer">
-      <span class="oc-status-line" id="eset-status" role="status" aria-live="polite"></span>
       <button type="button" class="eset-btn eset-btn--secondary" id="eset-open-settings" title="${t("Open the VS Code settings page for this extension")}">${t("Open VS Code settings")}</button>
+      <span class="oc-status-line" id="eset-status" role="status" aria-live="polite"></span>
     </div>
   </div>
 </div>`;

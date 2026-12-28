@@ -278,6 +278,11 @@
           "maximum": 5000,
           "description": "%configuration.opencode-cli-sidebar.contextDebounceMs.description%"
         },
+        "opencode-cli-sidebar.clearEditorContextOnClose": {
+          "type": "boolean",
+          "default": false,
+          "description": "%configuration.opencode-cli-sidebar.clearEditorContextOnClose.description%"
+        },
         "opencode-cli-sidebar.maxDiagnosticLength": {
           "type": "number",
           "default": 500,

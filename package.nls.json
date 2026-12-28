@@ -32,6 +32,7 @@
   "configuration.opencode-cli-sidebar.httpTimeout.description": "HTTP API request timeout in milliseconds for communication with OpenCode",
   "configuration.opencode-cli-sidebar.logLevel.description": "Log output level for OpenCode CLI Sidebar",
   "configuration.opencode-cli-sidebar.contextDebounceMs.description": "Debounce delay for context updates (ms)",
+  "configuration.opencode-cli-sidebar.clearEditorContextOnClose.description": "Clear the cached editor context when no editor is open, so a newly connected OpenCode TUI does not receive a stale file. Off by default.",
   "configuration.opencode-cli-sidebar.maxDiagnosticLength.description": "Maximum length of diagnostic messages",
   "configuration.opencode-cli-sidebar.startup.coordinate.description": "Coordinate OpenCode background service startup across VS Code windows",
   "configuration.opencode-cli-sidebar.codeActionSeverities.description": "Diagnostic severities that trigger code actions",

@@ -63,6 +63,7 @@ export const EXTENSION_SETTINGS_CATALOG: Readonly<
     values: ["attachment", "path"],
   },
   autoShareContext: { type: "boolean", default: true },
+  clearEditorContextOnClose: { type: "boolean", default: false },
   "startup.coordinate": { type: "boolean", default: true },
   "opencode.continueLastSession": { type: "boolean", default: true },
   "opencode.client": {

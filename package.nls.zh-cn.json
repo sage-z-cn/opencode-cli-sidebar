@@ -32,6 +32,7 @@
   "configuration.opencode-cli-sidebar.httpTimeout.description": "与 OpenCode 通信的 HTTP API 请求超时时间（毫秒）",
   "configuration.opencode-cli-sidebar.logLevel.description": "OpenCode CLI Sidebar 的日志输出级别",
   "configuration.opencode-cli-sidebar.contextDebounceMs.description": "上下文更新的防抖延迟（毫秒）",
+  "configuration.opencode-cli-sidebar.clearEditorContextOnClose.description": "关闭所有编辑器时清空缓存的编辑器上下文，避免新连接的 OpenCode TUI 收到已失效的文件。默认关闭。",
   "configuration.opencode-cli-sidebar.maxDiagnosticLength.description": "诊断消息的最大长度",
   "configuration.opencode-cli-sidebar.startup.coordinate.description": "在多个 VS Code 窗口之间协调 OpenCode 后台服务的启动",
   "configuration.opencode-cli-sidebar.codeActionSeverities.description": "触发代码操作的诊断严重级别",

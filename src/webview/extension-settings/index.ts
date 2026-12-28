@@ -71,6 +71,66 @@ const SEVERITIES: EnumOption[] = [
 
 const GROUPS: GroupDef[] = [
   {
+    id: "launch",
+    label: "Startup and command line",
+    intro:
+      "When OpenCode starts, the command it runs, and the shell behind the terminal.",
+    settings: [
+      {
+        key: "opencode.client",
+        kind: "enum",
+        label: "Client",
+        desc: "OpenCode client used by the sidebar. Switching restarts the terminal. OpenCode Native requires opencode-native to be installed.",
+        options: [
+          { value: "typescript", label: "OpenCode" },
+          { value: "rust", label: "OpenCode Native" },
+        ],
+      },
+      {
+        key: "opencode.commandPath",
+        kind: "string",
+        label: "OpenCode command",
+        desc: "Command or path used to launch the TypeScript CLI. Takes effect the next time a session starts.",
+      },
+      {
+        key: "opencode.nativeCommandPath",
+        kind: "string",
+        label: "OpenCode Native command",
+        desc: "Command or path used to launch opencode-native. Only used when OpenCode Native is selected.",
+      },
+      {
+        key: "startup.coordinate",
+        kind: "boolean",
+        label: "Coordinate startup across windows",
+        desc: "Keep several VS Code windows from starting the background service at the same time. Takes effect after the window reloads.",
+      },
+      {
+        key: "opencode.continueLastSession",
+        kind: "boolean",
+        label: "Continue the last session",
+        desc: "Appends the -c flag to the launch command so OpenCode resumes the most recent session instead of starting a new one. Takes effect the next time a session starts.",
+      },
+      {
+        key: "opencode.args",
+        kind: "array",
+        label: "Launch arguments",
+        desc: "One argument per line. Arguments reach the launch command in order. Takes effect the next time a session starts.",
+      },
+      {
+        key: "shellPath",
+        kind: "string",
+        label: "Shell path",
+        desc: "Shell used for the terminal. Leave empty to use the shell from VS Code. Takes effect the next time the terminal starts.",
+      },
+      {
+        key: "shellArgs",
+        kind: "array",
+        label: "Shell arguments",
+        desc: "One argument per line. Leave empty to detect the arguments automatically. Takes effect the next time the terminal starts.",
+      },
+    ],
+  },
+  {
     id: "terminal",
     label: "Terminal appearance",
     intro: "Font and focus cues for the terminal.",
@@ -104,8 +164,8 @@ const GROUPS: GroupDef[] = [
   },
   {
     id: "interaction",
-    label: "Interaction",
-    intro: "How the sidebar sends files and where focus goes afterwards.",
+    label: "Interaction and context",
+    intro: "How the sidebar handles shortcuts, sends files, and shares editor context.",
     settings: [
       {
         key: "sendKeybindingsToShell",
@@ -128,6 +188,26 @@ const GROUPS: GroupDef[] = [
           { value: "attachment", label: "Attachment" },
           { value: "path", label: "Path text" },
         ],
+      },
+      {
+        key: "autoShareContext",
+        kind: "boolean",
+        label: "Share editor context",
+        desc: "Share open files and selections with OpenCode. Takes effect the next time a session starts.",
+      },
+      {
+        key: "clearEditorContextOnClose",
+        kind: "boolean",
+        label: "Clear stale editor context",
+        desc: "Clear the cached editor context when no editor is open so a new OpenCode session does not receive a stale file. Off by default.",
+      },
+      {
+        key: "contextDebounceMs",
+        kind: "number",
+        label: "Context update delay",
+        desc: "Wait time before an editor change is sent as new context, in milliseconds. Takes effect after the window reloads.",
+        min: 100,
+        max: 5000,
       },
     ],
   },
@@ -205,129 +285,6 @@ const GROUPS: GroupDef[] = [
     ],
   },
   {
-    id: "launch",
-    label: "Startup and command line",
-    intro:
-      "When OpenCode starts, the command it runs, and the shell behind the terminal.",
-    settings: [
-      {
-        key: "opencode.client",
-        kind: "enum",
-        label: "Client",
-        desc: "OpenCode client used by the sidebar. Switching restarts the terminal. OpenCode Native requires opencode-native to be installed.",
-        options: [
-          { value: "typescript", label: "OpenCode" },
-          { value: "rust", label: "OpenCode Native" },
-        ],
-      },
-      {
-        key: "opencode.commandPath",
-        kind: "string",
-        label: "OpenCode command",
-        desc: "Command or path used to launch the TypeScript CLI. Takes effect the next time a session starts.",
-      },
-      {
-        key: "opencode.nativeCommandPath",
-        kind: "string",
-        label: "OpenCode Native command",
-        desc: "Command or path used to launch opencode-native. Only used when OpenCode Native is selected.",
-      },
-      {
-        key: "startup.coordinate",
-        kind: "boolean",
-        label: "Coordinate startup across windows",
-        desc: "Keep several VS Code windows from starting the background service at the same time. Takes effect after the window reloads.",
-      },
-      {
-        key: "opencode.continueLastSession",
-        kind: "boolean",
-        label: "Continue the last session",
-        desc: "Appends the -c flag to the launch command so OpenCode resumes the most recent session instead of starting a new one. Takes effect the next time a session starts.",
-      },
-      {
-        key: "autoShareContext",
-        kind: "boolean",
-        label: "Share editor context",
-        desc: "Share open files and selections with OpenCode. Takes effect the next time a session starts.",
-      },
-      {
-        key: "opencode.args",
-        kind: "array",
-        label: "Launch arguments",
-        desc: "One argument per line. Arguments reach the launch command in order. Takes effect the next time a session starts.",
-      },
-      {
-        key: "shellPath",
-        kind: "string",
-        label: "Shell path",
-        desc: "Shell used for the terminal. Leave empty to use the shell from VS Code. Takes effect the next time the terminal starts.",
-      },
-      {
-        key: "shellArgs",
-        kind: "array",
-        label: "Shell arguments",
-        desc: "One argument per line. Leave empty to detect the arguments automatically. Takes effect the next time the terminal starts.",
-      },
-    ],
-  },
-  {
-    id: "context",
-    label: "Context and diagnostics",
-    intro: "Editor context and diagnostic details shared with OpenCode.",
-    settings: [
-      {
-        key: "contextDebounceMs",
-        kind: "number",
-        label: "Context update delay",
-        desc: "Wait time before an editor change is sent as new context, in milliseconds. Takes effect after the window reloads.",
-        min: 100,
-        max: 5000,
-      },
-      {
-        key: "maxDiagnosticLength",
-        kind: "number",
-        label: "Diagnostic message limit",
-        desc: "Longest diagnostic message included in code actions, in characters.",
-        min: 100,
-        max: 2000,
-      },
-      {
-        key: "codeActionSeverities",
-        kind: "severities",
-        label: "Diagnostic levels",
-        desc: "Diagnostic levels that offer OpenCode code actions.",
-        severities: SEVERITIES,
-      },
-    ],
-  },
-  {
-    id: "logging",
-    label: "Logging and network",
-    intro: "Log detail and network timeouts.",
-    settings: [
-      {
-        key: "logLevel",
-        kind: "enum",
-        label: "Log level",
-        desc: "Amount of detail written to the extension log.",
-        options: [
-          { value: "debug", label: "Debug" },
-          { value: "info", label: "Info" },
-          { value: "warn", label: "Warning" },
-          { value: "error", label: "Error" },
-        ],
-      },
-      {
-        key: "httpTimeout",
-        kind: "number",
-        label: "Request timeout",
-        desc: "Wait time for an OpenCode HTTP response, in milliseconds. Takes effect the next time a session starts.",
-        min: 1000,
-        max: 30000,
-      },
-    ],
-  },
-  {
     id: "update",
     label: "Updates",
     intro: "How often the extension looks for OpenCode updates.",
@@ -389,6 +346,48 @@ const GROUPS: GroupDef[] = [
     ],
   },
   {
+    id: "logging",
+    label: "Logging and network",
+    intro: "Log detail, network timeouts, and diagnostic settings.",
+    settings: [
+      {
+        key: "logLevel",
+        kind: "enum",
+        label: "Log level",
+        desc: "Amount of detail written to the extension log.",
+        options: [
+          { value: "debug", label: "Debug" },
+          { value: "info", label: "Info" },
+          { value: "warn", label: "Warning" },
+          { value: "error", label: "Error" },
+        ],
+      },
+      {
+        key: "httpTimeout",
+        kind: "number",
+        label: "Request timeout",
+        desc: "Wait time for an OpenCode HTTP response, in milliseconds. Takes effect the next time a session starts.",
+        min: 1000,
+        max: 30000,
+      },
+      {
+        key: "maxDiagnosticLength",
+        kind: "number",
+        label: "Diagnostic message limit",
+        desc: "Longest diagnostic message included in code actions, in characters.",
+        min: 100,
+        max: 2000,
+      },
+      {
+        key: "codeActionSeverities",
+        kind: "severities",
+        label: "Diagnostic levels",
+        desc: "Diagnostic levels that offer OpenCode code actions.",
+        severities: SEVERITIES,
+      },
+    ],
+  },
+  {
     id: "sync",
     label: "Config sync",
     sync: true,
@@ -402,7 +401,7 @@ const SETTINGS_BY_KEY = new Map(ALL_SETTINGS.map((def) => [def.key, def]));
 /** The only row that offers a reset control, so the rest stays uncluttered. */
 const RESETTABLE_SETTING = "fontFamily";
 
-const DEFAULT_GROUP = "terminal";
+const DEFAULT_GROUP = "launch";
 
 // ── State ──
 

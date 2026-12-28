@@ -208,6 +208,7 @@ Available settings in VS Code settings (`Cmd+,` / `Ctrl+,`):
 | `opencode-cli-sidebar.httpTimeout`       | number  | `5000` | HTTP API request timeout in ms (1000-30000)      |
 | `opencode-cli-sidebar.autoShareContext`  | boolean | `true` | Auto-share editor context with OpenCode          |
 | `opencode-cli-sidebar.contextDebounceMs` | number  | `500`  | Debounce delay for context updates (100-5000 ms) |
+| `opencode-cli-sidebar.clearEditorContextOnClose` | boolean | `false` | Clear the cached editor context when no editor is open so a newly connected TUI does not receive a stale file |
 
 ### OpenCode Settings
 

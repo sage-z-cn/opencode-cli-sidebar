@@ -236,6 +236,15 @@ export class IdeContextServer {
     this.broadcast(Method.SelectionChanged, payload);
   }
 
+  /**
+   * Clears the cached selection so a newly connected TUI does not receive a
+   * stale file. Existing clients are not notified: the protocol has no
+   * "clear selection" message.
+   */
+  public clearSelection(): void {
+    this.lastSelection = undefined;
+  }
+
   /** Pushes an @file mention event to every connected TUI. */
   public notifyAtMentioned(payload: EditorMentionPayload): void {
     this.broadcast(Method.AtMentioned, payload);

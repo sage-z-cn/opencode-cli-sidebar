@@ -204,6 +204,7 @@
 | `opencode-cli-sidebar.httpTimeout`      | number  | `5000`  | HTTP API 请求超时（毫秒，1000-30000）        |
 | `opencode-cli-sidebar.autoShareContext` | boolean | `true`  | 自动共享编辑器上下文给 OpenCode           |
 | `opencode-cli-sidebar.contextDebounceMs` | number  | `500`   | 上下文更新防抖延迟（毫秒，100-5000）        |
+| `opencode-cli-sidebar.clearEditorContextOnClose` | boolean | `false` | 关闭所有编辑器时清空缓存的编辑器上下文，避免新连接的 TUI 收到已失效的文件 |
 
 ### OpenCode 设置
 

@@ -188,6 +188,9 @@ export class ContextManager implements vscode.Disposable {
 
       const payload = this.buildSelectionPayload();
       if (!payload) {
+        if (!this.activeEditor && this.shouldClearEditorContextOnClose()) {
+          this.ideContextServer.clearSelection();
+        }
         return;
       }
 
@@ -212,6 +215,12 @@ export class ContextManager implements vscode.Disposable {
           `textLen=${range?.text.length ?? 0} running=${running} connected=${connectedClients} ready=${readyClients}`,
       );
     }, this.debounceMs);
+  }
+
+  private shouldClearEditorContextOnClose(): boolean {
+    return vscode.workspace
+      .getConfiguration("opencode-cli-sidebar")
+      .get<boolean>("clearEditorContextOnClose", false);
   }
 
   /**

@@ -84,6 +84,10 @@ const configurationSpecs: Record<string, ConfigurationSpec> = {
     defaultValue: true,
   },
   "opencode-cli-sidebar.autoShareContext": { type: "boolean", defaultValue: true },
+  "opencode-cli-sidebar.clearEditorContextOnClose": {
+    type: "boolean",
+    defaultValue: false,
+  },
   "opencode-cli-sidebar.httpTimeout": {
     type: "number",
     defaultValue: 5000,
@@ -205,12 +209,12 @@ function assertConfigurationProperty(
 }
 
 suite("Comprehensive configuration contributions", () => {
-  test("contributes exactly the expected 31 configuration properties", async () => {
+  test("contributes exactly the expected 32 configuration properties", async () => {
     const extension = await activateExtension();
     const properties = getConfigurationProperties(extension);
     const expectedPropertyIds = Object.keys(configurationSpecs).sort();
 
-    assert.strictEqual(expectedPropertyIds.length, 31);
+    assert.strictEqual(expectedPropertyIds.length, 32);
     assert.deepStrictEqual(Object.keys(properties).sort(), expectedPropertyIds);
   });
 
