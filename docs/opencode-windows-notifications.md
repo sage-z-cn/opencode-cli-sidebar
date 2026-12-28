@@ -126,7 +126,7 @@ export default Plugin.define({
 - `NotificationService` 订阅 v2 服务的 SSE 事件流 `GET /api/event?types=...`（与 server 插件同一事件源），复用内置 `opencode.notifications` 插件的规则（权限/表单去重、额度类错误不通知、失败抑制随后的完成、子代理不通知、等待运行中的直接子会话），并通过 `GET /api/session/:id` 与 `GET /api/session/active` 取会话标题、父会话与运行中子会话。
 - 焦点判定由扩展自己完成：默认 `notify.skipWhenFocused` 为开，当前 VS Code 窗口处于前台时不弹通知（无论焦点在侧边栏还是编辑器），只有切到其他程序或其他 VS Code 窗口才弹；关闭后按 `notify.focusRule` 判定：`unfocused`（默认）时仅在侧边栏未聚焦时弹，`always` 时总是弹。侧边栏焦点由 webview 上报 `webviewFocus`。
 - 完成与失败通知会在正文后附加本次执行耗时（如 `（01:23）`），优先取 SSE 的 `execution.started` 与结束事件时间戳，缺失时用会话 API 的 `time.busy` / `time.idle`。
-- 通知标题带工作区名称前缀（`<工作区> · <会话名>`），多窗口时能分辨来源；需要输入响应的通知以会话名作标题，只有会话没有标题时才退回表单标题（如 `Questions`）。
+- 通知标题带工作区名称前缀（`<工作区> · <会话名>`），多窗口时能分辨来源；每个窗口只处理 `location.directory` 位于本窗口打开文件夹（`vscode.workspace.workspaceFolders`）内的会话，标题取匹配文件夹或会话目录的 basename，不依赖实例槽位目录。需要输入响应的通知以会话名作标题，只有会话没有标题时才退回表单标题（如 `Questions`）。
 - 通知停留时长由 `notify.duration` 控制：`auto`（默认）按会话耗时判断，达到 `notify.longAfterSeconds`（默认 300 秒，即 5 分钟）发长通知，否则发短通知；输入类通知没有会话耗时，一律短通知。`long` / `short` 为强制指定。Windows 映射为 toast 的 `duration="long"`（省略即默认短通知），Linux 映射为 `notify-send -t`（5000 / 25000 ms）；macOS 由系统设置决定，无法由程序控制。
 - 展示走系统原生通知：Windows 用 Windows PowerShell 5.1 + WinRT Toast（AppUserModelID 优先匹配 `vscode.env.appName` 对应的开始菜单项，找不到则回退 PowerShell 自带 ID；点击 toast 通过 `vscode://` 协议激活聚焦侧边栏），macOS 用 `osascript`，Linux 用 `notify-send`；原生通知不可用时回退为 VS Code 通知。
 - 多窗口去重：`NotificationClaimStore` 在系统临时目录的共享文件夹下用独占文件创建为每个事件 ID 认领一次（跨 profile / VS Code 发行版），只有一个满足条件的窗口会弹。

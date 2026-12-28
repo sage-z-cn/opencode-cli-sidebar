@@ -423,6 +423,10 @@ export class ExtensionLifecycle {
         ).claim,
         clickUri: notificationClickUri,
         getWorkspaceName: () => vscode.workspace.name,
+        getWorkspaceDirectories: () =>
+          (vscode.workspace.workspaceFolders ?? []).map(
+            (folder) => folder.uri.fsPath,
+          ),
         windowFocused: vscode.window.state.focused,
       });
       this.notificationService = notificationService;

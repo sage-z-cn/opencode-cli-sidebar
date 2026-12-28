@@ -33,6 +33,7 @@ interface HarnessOptions {
   notifyResult?: boolean;
   notifierThrows?: boolean;
   workspaceName?: string;
+  workspaceDirectories?: string[];
   connectionDirectory?: string;
 }
 
@@ -131,6 +132,7 @@ function createHarness(options: HarnessOptions = {}) {
     fallbackNotify,
     clickUri: CLICK_URI,
     getWorkspaceName: () => options.workspaceName,
+    getWorkspaceDirectories: () => options.workspaceDirectories ?? [],
     windowFocused: options.windowFocused ?? false,
     sessionInfoTtlMs: options.sessionInfoTtlMs,
   });
@@ -530,17 +532,17 @@ describe("NotificationService: permission and input requests", () => {
   it("skips sessions from another workspace than the attached window", async () => {
     const claimEvent = vi.fn(() => true);
     const harness = createHarness({
-      connectionDirectory: "/work/repo-a",
-      workspaceName: "repo-a",
+      workspaceDirectories: ["D:\\Apexsoft\\project\\ydzq"],
+      workspaceName: "ydzq",
       claimEvent,
       sessions: {
         ses_other: {
           title: "Other session",
-          location: { directory: "/work/repo-b" },
+          location: { directory: "D:\\Apexsoft\\project\\LivePush" },
         },
         ses_same: {
           title: "Same session",
-          location: { directory: "/work/repo-a/" },
+          location: { directory: "D:\\Apexsoft\\project\\ydzq" },
         },
       },
     });
@@ -557,7 +559,26 @@ describe("NotificationService: permission and input requests", () => {
       event("session.execution.succeeded", { sessionID: "ses_same" }),
     );
     expect(harness.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "repo-a · Same session" }),
+      expect.objectContaining({ title: "ydzq · Same session" }),
+    );
+  });
+
+  it("labels from the session directory even when the window workspace name differs", async () => {
+    const harness = createHarness({
+      workspaceName: "LivePush",
+      workspaceDirectories: ["D:\\Apexsoft\\project\\ydzq"],
+      sessions: {
+        ses_1: {
+          title: "Cowork 工单 155383",
+          location: { directory: "D:/Apexsoft/project/ydzq/" },
+        },
+      },
+    });
+    await harness.service.ingestEvent(
+      event("session.execution.succeeded", { sessionID: "ses_1" }),
+    );
+    expect(harness.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "ydzq · Cowork 工单 155383" }),
     );
   });
 

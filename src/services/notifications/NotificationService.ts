@@ -157,8 +157,10 @@ export interface NotificationServiceOptions {
   fallbackNotify?: (title: string, body: string) => void;
   /** Protocol URI opened when a toast is clicked (Windows only). */
   clickUri?: string;
-  /** Workspace name prefixed to the title so multi-window notifications are distinguishable. */
+  /** Workspace name shown when the session's own directory is unknown. */
   getWorkspaceName?: () => string | undefined;
+  /** Folders opened in this VS Code window; sessions from other workspaces are ignored. */
+  getWorkspaceDirectories?: () => readonly string[];
   /** Initial VS Code window focus state; kept current by setWindowFocused. */
   windowFocused?: boolean;
   sessionInfoTtlMs?: number;
@@ -204,6 +206,7 @@ export class NotificationService {
   private readonly fallbackNotify: (title: string, body: string) => void;
   private readonly clickUri?: string;
   private readonly getWorkspaceName: () => string | undefined;
+  private readonly getWorkspaceDirectories: () => readonly string[];
   private readonly sessionInfoTtlMs: number;
   private readonly requestTimeoutMs: number;
 
@@ -239,6 +242,7 @@ export class NotificationService {
     this.fallbackNotify = options.fallbackNotify ?? defaultFallbackNotify;
     this.clickUri = options.clickUri;
     this.getWorkspaceName = options.getWorkspaceName ?? (() => undefined);
+    this.getWorkspaceDirectories = options.getWorkspaceDirectories ?? (() => []);
     this.windowFocused = options.windowFocused ?? true;
     this.sessionInfoTtlMs =
       options.sessionInfoTtlMs ?? DEFAULT_SESSION_TTL_MS;
@@ -593,31 +597,47 @@ export class NotificationService {
 
   /**
    * The v2 event feed is global, so ignore sessions belonging to a different
-   * workspace than the one this window is attached to.
+   * workspace than the folders opened in this VS Code window. The instance
+   * slot directory is not used here: a discovered shared service can carry
+   * another window's directory.
    */
   private isOtherWorkspace(info: SessionInfo | undefined): boolean {
-    const current = this.connection?.directory;
     const sessionDirectory = info?.directory;
-    if (!current || !sessionDirectory) {
+    if (!sessionDirectory) {
       return false;
     }
-    return !sameDirectory(current, sessionDirectory);
+    const directories = this.workspaceDirectories();
+    if (directories.length === 0) {
+      return false;
+    }
+    return !directories.some((directory) =>
+      isWithinDirectory(sessionDirectory, directory),
+    );
+  }
+
+  private workspaceDirectories(): string[] {
+    return this.getWorkspaceDirectories()
+      .map((directory) => directory.trim())
+      .filter(Boolean);
   }
 
   /**
-   * Label for the session's workspace: the current window's workspace name
-   * when the session lives in it, otherwise the session directory's basename.
+   * Label for the session's workspace: the basename of the opened workspace
+   * folder that contains the session, or of the session directory itself.
    */
   private workspaceLabelFor(info: SessionInfo | undefined): string | undefined {
     const sessionDirectory = info?.directory;
     if (!sessionDirectory) {
-      return undefined;
+      return this.getWorkspaceName()?.trim();
     }
-    const current = this.connection?.directory;
-    if (current && sameDirectory(current, sessionDirectory)) {
-      return this.getWorkspaceName()?.trim() || directoryLabel(sessionDirectory);
-    }
-    return directoryLabel(sessionDirectory);
+    const matching = this.workspaceDirectories().find((directory) =>
+      isWithinDirectory(sessionDirectory, directory),
+    );
+    return (
+      (matching ? directoryLabel(matching) : undefined) ||
+      directoryLabel(sessionDirectory) ||
+      this.getWorkspaceName()?.trim()
+    );
   }
 
   /**
@@ -918,12 +938,17 @@ function normalizeDirectory(directory: string): string {
   return directory.trim().replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
-function sameDirectory(left: string, right: string): boolean {
-  const a = normalizeDirectory(left);
-  const b = normalizeDirectory(right);
-  return process.platform === "win32"
-    ? a.toLowerCase() === b.toLowerCase()
-    : a === b;
+function isWithinDirectory(child: string, parent: string): boolean {
+  const childPath = normalizeDirectory(child);
+  const parentPath = normalizeDirectory(parent);
+  if (!childPath || !parentPath) {
+    return false;
+  }
+  const normalize = (value: string): string =>
+    process.platform === "win32" ? value.toLowerCase() : value;
+  const c = normalize(childPath);
+  const p = normalize(parentPath);
+  return c === p || c.startsWith(`${p}/`);
 }
 
 function directoryLabel(directory: string): string | undefined {
