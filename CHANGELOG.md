@@ -5,6 +5,11 @@ All notable changes to the "OpenCode CLI Sidebar" extension will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+#### 6.3.1
+**Bug Fixes**
+- **Context**: Stop sending and replaying editor context when automatic sharing is disabled, without disabling manual file attachments. If OpenCode already received context, explain how to remove it before sending.
+- **Attachments**: Release the editor connection when automatic sharing is off and files are sent as path text, so the window does not block attachments in another workspace window.
+
 #### 6.3.0
 **New Features**
 - **Context**: Add a `clearEditorContextOnClose` setting that clears the cached editor selection when no editor is open, so a newly connected OpenCode TUI does not receive a stale file.
