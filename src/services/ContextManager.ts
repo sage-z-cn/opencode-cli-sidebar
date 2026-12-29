@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { l10n } from "../i18n";
 import { OutputChannelService } from "./OutputChannelService";
 import { FileReferenceManager } from "./FileReferenceManager";
 import type { IdeContextServer } from "./ideContext/IdeContextServer";
@@ -23,13 +24,13 @@ export class ContextManager implements vscode.Disposable {
   private readonly diagnostics: Map<string, vscode.Diagnostic[]> = new Map();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly debounceMs: number;
+  private autoShareContext: boolean;
 
   private activeEditor: vscode.TextEditor | undefined;
   private activeSelection: vscode.Selection | undefined;
   /**
-   * Optional editor-context WS server. When attached and running, every
-   * editor/selection change is forwarded so OpenCode TUI can render the
-   * active file below its prompt input.
+   * Optional editor-context WS server. Automatic editor updates are sent
+   * only when sharing is enabled; manual attachments use it independently.
    */
   private ideContextServer?: IdeContextServer;
 
@@ -41,6 +42,7 @@ export class ContextManager implements vscode.Disposable {
 
     const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
     this.debounceMs = config.get<number>("contextDebounceMs", 500);
+    this.autoShareContext = config.get<boolean>("autoShareContext", true);
 
     this.activeEditor = vscode.window.activeTextEditor;
     this.activeSelection = this.activeEditor?.selection;
@@ -57,8 +59,8 @@ export class ContextManager implements vscode.Disposable {
 
   /**
    * Attaches (or detaches with `undefined`) the editor-context WS server.
-   * After attaching, every editor tab/selection change is pushed to OpenCode
-   * TUI via `notifySelectionChanged`. Safe to call again with a new server.
+   * When sharing is enabled, editor changes are pushed to OpenCode via
+   * `notifySelectionChanged`. Safe to call again with a new server.
    */
   public setIdeContextServer(server?: IdeContextServer): void {
     this.ideContextServer = server;
@@ -135,11 +137,39 @@ export class ContextManager implements vscode.Disposable {
       },
     );
 
+    const configurationDisposable = vscode.workspace.onDidChangeConfiguration(
+      (event) => {
+        if (
+          !event.affectsConfiguration("opencode-cli-sidebar.autoShareContext")
+        ) {
+          return;
+        }
+
+        const enabled = vscode.workspace
+          .getConfiguration("opencode-cli-sidebar")
+          .get<boolean>("autoShareContext", true);
+        if (enabled === this.autoShareContext) return;
+
+        this.autoShareContext = enabled;
+        if (enabled) {
+          this.pushCurrentSelection();
+        } else if (this.ideContextServer?.disableSelectionSharing()) {
+          // The editor connection cannot revoke a selection the TUI already received.
+          void vscode.window.showWarningMessage(
+            l10n.t(
+              "Automatic editor sharing is off. If OpenCode still shows editor context below the prompt, open its command palette (Ctrl+P by default) and select Remove editor context before sending.",
+            ),
+          );
+        }
+      },
+    );
+
     this.disposables.push(
       activeEditorDisposable,
       selectionDisposable,
       documentDisposable,
       diagnosticsDisposable,
+      configurationDisposable,
     );
   }
 
@@ -225,14 +255,14 @@ export class ContextManager implements vscode.Disposable {
 
   /**
    * Builds the JSON-RPC `selection_changed` payload for the current active
-   * editor. Returns undefined when no editor is open or the document's URI
-   * scheme is not forwardable (Output panel and other virtual documents are
-   * kept out of the TUI file context). Line/character offsets are 1-based to
-   * match OpenCode TUI's `offsetToPosition` convention.
+   * editor, for both updates and connect-time snapshots. Returns undefined
+   * when sharing is disabled, no editor is open, or the document's URI scheme
+   * is not forwardable. Line/character offsets are 1-based to match OpenCode
+   * TUI's `offsetToPosition` convention.
    */
   private buildSelectionPayload(): EditorSelectionPayload | undefined {
     const editor = this.activeEditor;
-    if (!editor) return undefined;
+    if (!this.autoShareContext || !editor) return undefined;
 
     const scheme = editor.document.uri.scheme;
     if (!FORWARDABLE_SCHEMES.has(scheme)) {

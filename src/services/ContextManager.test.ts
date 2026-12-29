@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextManager } from "./ContextManager";
 import { FileReferenceManager } from "./FileReferenceManager";
 import type { OutputChannelService } from "./OutputChannelService";
+import type { IdeContextServer } from "./ideContext/IdeContextServer";
 import type * as vscodeTypes from "../test/mocks/vscode";
 
 type ManagerUri = Parameters<ContextManager["getDiagnostics"]>[0];
@@ -28,12 +29,34 @@ describe("ContextManager", () => {
   let onDidChangeDiagnosticsListener:
     | ((event: { uris: any[] }) => void)
     | undefined;
+  let autoShareContext: boolean;
+
+  function changeAutoShareContext(enabled: boolean): void {
+    autoShareContext = enabled;
+    const [listener] =
+      vi.mocked(vscode.workspace.onDidChangeConfiguration).mock.calls.at(-1)!;
+    listener({
+      affectsConfiguration: (key: string) =>
+        key === "opencode-cli-sidebar.autoShareContext",
+    });
+  }
 
   const createOutputChannelServiceMock = () => ({
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
+  });
+
+  const createConnectedIdeServerMock = () => ({
+    isRunning: () => true,
+    getConnectedClientCount: () => 1,
+    getReadyClientCount: () => 1,
+    disableSelectionSharing: vi.fn(() => false),
+    notifySelectionChanged: vi.fn(),
+    setSelectionSnapshotProvider: vi.fn<
+      IdeContextServer["setSelectionSnapshotProvider"]
+    >(),
   });
 
   const createEditor = (filePath: string, scheme = "file") => {
@@ -53,12 +76,14 @@ describe("ContextManager", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    autoShareContext = true;
 
     vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
       get: vi.fn((key: string, defaultValue?: unknown) => {
         if (key === "contextDebounceMs") {
           return 500;
         }
+        if (key === "autoShareContext") return autoShareContext;
         return defaultValue;
       }),
       update: vi.fn(),
@@ -159,6 +184,7 @@ describe("ContextManager", () => {
     const disposeSelection = vi.fn();
     const disposeDocument = vi.fn();
     const disposeDiagnostics = vi.fn();
+    const disposeConfiguration = vi.fn();
 
     vi.mocked(vscode.window.onDidChangeActiveTextEditor).mockImplementation(
       (listener: any) => {
@@ -184,6 +210,9 @@ describe("ContextManager", () => {
         return { dispose: disposeDiagnostics } as any;
       },
     );
+    vi.mocked(vscode.workspace.onDidChangeConfiguration).mockReturnValue({
+      dispose: disposeConfiguration,
+    });
 
     const outputChannel = createOutputChannelServiceMock();
     const manager = new ContextManager(outputChannel as any);
@@ -194,6 +223,7 @@ describe("ContextManager", () => {
     expect(disposeSelection).toHaveBeenCalledOnce();
     expect(disposeDocument).toHaveBeenCalledOnce();
     expect(disposeDiagnostics).toHaveBeenCalledOnce();
+    expect(disposeConfiguration).toHaveBeenCalledOnce();
   });
 
   it("uses configured debounce delay", () => {
@@ -387,6 +417,82 @@ describe("ContextManager", () => {
     );
     expect(snapshotProvider?.().filePath).toBe(
       "/workspace/src/already-open.ts",
+    );
+
+    manager.dispose();
+  });
+
+  it("does not share or replay editor context when sharing starts disabled", () => {
+    autoShareContext = false;
+    vscode.window.activeTextEditor = createEditor("/workspace/src/already-open.ts");
+    const manager = new ContextManager(
+      asOutputChannel(createOutputChannelServiceMock()),
+    );
+    const server = createConnectedIdeServerMock();
+    manager.setIdeContextServer(server as unknown as IdeContextServer);
+
+    const [[getSnapshot]] = server.setSelectionSnapshotProvider.mock.calls;
+    const nextEditor = createEditor("/workspace/src/next.ts");
+    onDidChangeActiveTextEditorListener?.(nextEditor);
+    onDidChangeTextEditorSelectionListener?.({ textEditor: nextEditor });
+    vi.advanceTimersByTime(500);
+
+    expect(getSnapshot()).toBeUndefined();
+    expect(server.notifySelectionChanged).not.toHaveBeenCalled();
+    expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+
+    manager.dispose();
+  });
+
+  it("clears pending replay on disable and shares the latest editor on re-enable", () => {
+    vscode.window.activeTextEditor = createEditor("/workspace/src/shared.ts");
+    const manager = new ContextManager(
+      asOutputChannel(createOutputChannelServiceMock()),
+    );
+    const server = createConnectedIdeServerMock();
+    manager.setIdeContextServer(server as unknown as IdeContextServer);
+    const [[getSnapshot]] = server.setSelectionSnapshotProvider.mock.calls;
+    expect(server.notifySelectionChanged).toHaveBeenCalledOnce();
+    server.notifySelectionChanged.mockClear();
+
+    const nextEditor = createEditor("/workspace/src/next.ts");
+    onDidChangeActiveTextEditorListener?.(nextEditor);
+    changeAutoShareContext(false);
+    vi.advanceTimersByTime(500);
+
+    expect(server.disableSelectionSharing).toHaveBeenCalledOnce();
+    expect(getSnapshot()).toBeUndefined();
+    expect(server.notifySelectionChanged).not.toHaveBeenCalled();
+    expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+
+    changeAutoShareContext(true);
+
+    expect(server.notifySelectionChanged).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ filePath: "/workspace/src/next.ts" }),
+    );
+    expect(getSnapshot()).toMatchObject({ filePath: "/workspace/src/next.ts" });
+
+    manager.dispose();
+  });
+
+  it("warns that OpenCode may still send editor context already delivered to it", () => {
+    vscode.window.activeTextEditor = createEditor("/workspace/src/shared.ts");
+    const manager = new ContextManager(
+      asOutputChannel(createOutputChannelServiceMock()),
+    );
+    const server = {
+      ...createConnectedIdeServerMock(),
+      // Losing the socket does not discard the pending selection in OpenCode.
+      getConnectedClientCount: () => 0,
+      disableSelectionSharing: vi.fn(() => true),
+    };
+    manager.setIdeContextServer(server as unknown as IdeContextServer);
+
+    changeAutoShareContext(false);
+
+    expect(server.disableSelectionSharing).toHaveBeenCalledOnce();
+    expect(vscode.window.showWarningMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Remove editor context"),
     );
 
     manager.dispose();

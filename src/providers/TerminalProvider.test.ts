@@ -62,8 +62,8 @@ describe("TerminalProvider", () => {
     vscode.workspace.workspaceFolders = undefined;
   });
 
-  afterEach(() => {
-    provider?.dispose();
+  afterEach(async () => {
+    await provider?.dispose();
     terminalManager.dispose();
     OutputChannelService.resetInstance();
     PortManager.resetInstance();
@@ -274,12 +274,12 @@ describe("TerminalProvider", () => {
     expect(messages[0].backend).toBe("native");
   });
 
-  it("disposes cleanly and resets started state", () => {
+  it("disposes cleanly and resets started state", async () => {
     mockConfiguration();
     provider = createProvider();
     resolveProvider(provider);
 
-    provider.dispose();
+    await provider.dispose();
 
     expect((provider as any).isStarted()).toBe(false);
   });
@@ -446,7 +446,8 @@ describe("TerminalProvider", () => {
     expect(message).toBeDefined();
     expect(message.settings.hasWorkspace).toBe(false);
     expect(message.settings.defaults.focusIndicatorMode).toBe("bottomBorder");
-    expect(Object.keys(message.settings.values)).toHaveLength(36);
+    expect(message.settings.defaults.autoShareContext).toBe(true);
+    expect(message.settings.defaults.fileSendMode).toBe("attachment");
     expect(message.settings.defaults["notify.enabled"]).toBe(true);
     expect(message.settings.defaults["notify.skipWhenFocused"]).toBe(true);
     expect(message.settings.defaults["notify.focusRule"]).toBe("unfocused");

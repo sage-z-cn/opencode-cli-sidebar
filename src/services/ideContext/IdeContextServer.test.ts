@@ -222,6 +222,10 @@ describe("IdeContextServer", () => {
       expect(msg.params.filePath).toBe("/src/file.ts");
       expect(msg.params.source).toBe("websocket");
       expect(msg.params.ranges[0].selection.start.line).toBe(10);
+
+      server.clearSelection();
+      expect(server.disableSelectionSharing()).toBe(true);
+      expect(server.disableSelectionSharing()).toBe(false);
     });
 
     it("pushes at_mentioned to ready clients", async () => {
@@ -238,6 +242,7 @@ describe("IdeContextServer", () => {
       expect(msg.params.filePath).toBe("/src/mention.ts");
       expect(msg.params.lineStart).toBe(5);
       expect(msg.params.lineEnd).toBe(8);
+      expect(server.disableSelectionSharing()).toBe(false);
     });
 
     it("pushes selection_changed to open sockets before handshake completes", async () => {
@@ -303,6 +308,35 @@ describe("IdeContextServer", () => {
       expect(msg.method).toBe(Method.SelectionChanged);
       expect(msg.params.filePath).toBe("/early.ts");
       expect(msg.params.ranges[0].text).toBe("early");
+      expect(server.disableSelectionSharing()).toBe(true);
+    });
+
+    it("drops cached selection when sharing is disabled without disabling mentions", async () => {
+      server.notifySelectionChanged({
+        filePath: "/cached.ts",
+        source: "websocket",
+        ranges: [
+          {
+            text: "",
+            selection: {
+              start: { line: 1, character: 1 },
+              end: { line: 1, character: 1 },
+            },
+          },
+        ],
+      });
+      expect(server.disableSelectionSharing()).toBe(false);
+
+      const { ws } = await connectAndHandshake();
+      const assertMessage = nextMessage(ws);
+      const mention = { filePath: "/manual.ts", lineStart: 0, lineEnd: 0 };
+      server.notifyAtMentioned(mention);
+
+      await expect(assertMessage).resolves.toMatchObject({
+        method: Method.AtMentioned,
+        params: mention,
+      });
+      expect(server.disableSelectionSharing()).toBe(false);
     });
 
     it("seeds lastSelection from the live editor snapshot when no event was cached", async () => {

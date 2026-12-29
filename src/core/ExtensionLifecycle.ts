@@ -1062,8 +1062,9 @@ export class ExtensionLifecycle {
     }
 
     if (this.tuiProvider) {
-      this.tuiProvider.dispose();
+      const provider = this.tuiProvider;
       this.tuiProvider = undefined;
+      await provider.dispose();
     }
 
     if (this.notificationService) {
@@ -1076,11 +1077,12 @@ export class ExtensionLifecycle {
       this.terminalManager = undefined;
     }
 
-    // Stop our editor-context WS server and await lock-file cleanup so
-    // stale entries don't confuse the next activation's detector.
+    // Fall back to direct cleanup if there was no provider or the server is still running.
     if (this.ideContextServer) {
       try {
-        await this.ideContextServer.stop();
+        if (this.ideContextServer.isRunning()) {
+          await this.ideContextServer.stop();
+        }
       } catch (error) {
         this.outputChannelService?.warn(
           `Failed to stop IDE context server: ${error instanceof Error ? error.message : String(error)}`,

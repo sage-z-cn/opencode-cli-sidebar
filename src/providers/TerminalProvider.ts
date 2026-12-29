@@ -2226,7 +2226,7 @@ export class TerminalProvider
     });
   }
 
-  public dispose(): void {
+  public dispose(): Promise<void> {
     this.disposables.forEach((disposable) => disposable.dispose());
     this.disposables.length = 0;
     for (const controller of this.changelogTranslationRequests.values()) {
@@ -2235,6 +2235,6 @@ export class TerminalProvider
     this.changelogTranslationRequests.clear();
     this.resetUpdateOutput();
     this.dataThrottleService.dispose();
-    this.sessionRuntime.dispose();
+    return this.sessionRuntime.dispose();
   }
 }

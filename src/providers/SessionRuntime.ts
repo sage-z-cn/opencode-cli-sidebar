@@ -102,6 +102,10 @@ export class SessionRuntime {
   /** Single-flight start queue; state transitions never overlap. */
   private lifecycle: Promise<unknown> = Promise.resolve();
   private pendingStart?: Promise<SessionState | undefined>;
+  private disposal?: Promise<void>;
+  private editorContextSettingsSubscription?: vscode.Disposable;
+  private editorContextRefreshQueued = false;
+  private editorContextUpdate?: Promise<void>;
   private openCodeCliMajor: number | undefined;
   private openCodeMajorRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private session?: SessionState;
@@ -131,6 +135,18 @@ export class SessionRuntime {
       this.subscribeToActiveInstanceChanges();
     } else {
       this.activeInstanceId = SessionRuntime.LEGACY_TERMINAL_ID;
+    }
+    if (this.ideContextServer) {
+      this.editorContextSettingsSubscription = vscode.workspace.onDidChangeConfiguration(
+        (event) => {
+          if (
+            event.affectsConfiguration("opencode-cli-sidebar.autoShareContext") ||
+            event.affectsConfiguration("opencode-cli-sidebar.fileSendMode")
+          ) {
+            this.scheduleEditorContextRefresh();
+          }
+        },
+      );
     }
   }
 
@@ -234,6 +250,9 @@ export class SessionRuntime {
     instanceId: InstanceId,
     options?: { forceRestart?: boolean },
   ): Promise<void> {
+    if (this.disposal) {
+      return;
+    }
     const forceRestart = options?.forceRestart ?? false;
     if (instanceId === this.activeInstanceId && !forceRestart) {
       return;
@@ -300,6 +319,9 @@ export class SessionRuntime {
   }
 
   private async startDefaultSession(): Promise<SessionState | undefined> {
+    if (this.disposal) {
+      return;
+    }
     if (this.isStarted || this.isStarting) {
       return (
         this.session ?? {
@@ -411,15 +433,8 @@ export class SessionRuntime {
         );
       }
 
-      if (this.ideContextServer) {
-        const autoShareContext = config.get<boolean>("autoShareContext", true);
-        if (!autoShareContext) {
-          this.logger.info(
-            "[TerminalProvider] Editor context WS disabled by autoShareContext setting",
-          );
-        } else {
-          await this.startEditorContextWs();
-        }
+      if (this.disposal) {
+        return;
       }
 
       const firstLaunch = !this.hasLaunchedOnce;
@@ -430,10 +445,13 @@ export class SessionRuntime {
           outcome = await this.launchGate.beforeStart();
           this.logger.info(`[TerminalProvider] OpenCode startup gate: ${outcome}`);
         }
+        if (this.disposal) {
+          return;
+        }
         if (firstLaunch) {
           await this.launchGate.beforeOpenCodeStart(outcome);
         }
-        if (this.launchGate.beforeSpawn) {
+        if (!this.disposal && this.launchGate.beforeSpawn) {
           try {
             await this.launchGate.beforeSpawn();
           } catch (error) {
@@ -446,6 +464,12 @@ export class SessionRuntime {
         }
       }
 
+      // Read the latest settings after any launch gates, but publish the channel
+      // before the TUI starts discovering it.
+      await this.refreshEditorContextWs(true);
+      if (this.disposal) {
+        return;
+      }
       this.terminalManager.createTerminal(
         this.activeInstanceId,
         command,
@@ -546,6 +570,9 @@ export class SessionRuntime {
       return { ...this.session };
     } finally {
       this.isStarting = false;
+      if (!this.isStarted && this.ideContextServer?.isRunning()) {
+        this.scheduleEditorContextRefresh();
+      }
     }
   }
 
@@ -578,6 +605,9 @@ export class SessionRuntime {
   private async restartSession(
     serviceRestart: ServiceRestartPolicy = "prompt",
   ): Promise<void> {
+    if (this.disposal) {
+      return;
+    }
     // Capture the v2 service-restart target BEFORE resetState() clears
     // openCodeCliMajor — the gate and the launch command are only readable
     // from the session being torn down.
@@ -728,6 +758,7 @@ export class SessionRuntime {
       }
 
       this.resetState();
+      this.scheduleEditorContextRefresh();
       this.callbacks.postMessage({
         type: "terminalExited",
       });
@@ -964,7 +995,17 @@ export class SessionRuntime {
     });
   }
 
-  public dispose(): void {
+  public dispose(): Promise<void> {
+    if (this.disposal) {
+      return this.disposal;
+    }
+    // Queued refreshes bail out once disposed. Wait only for an in-flight WS
+    // operation, not for unrelated work such as a launch gate or HTTP polling.
+    this.disposal = (this.editorContextUpdate ?? Promise.resolve()).finally(() =>
+      this.stopEditorContextWs(),
+    );
+    this.editorContextSettingsSubscription?.dispose();
+    this.editorContextSettingsSubscription = undefined;
     this.disposeListeners();
     this.serviceRestartPromptResolver?.("cancel");
     this.serviceRestartPromptResolver = undefined;
@@ -981,15 +1022,47 @@ export class SessionRuntime {
     this.session = undefined;
     this.translationConnection = undefined;
     this.notifyV2ConnectionChanged();
-    // Stop our editor-context WS server and clean up its lock file. Async but
-    // fire-and-forget: extension deactivation has a short window.
-    void this.ideContextServer?.stop();
+    return this.disposal;
   }
 
-  private async startEditorContextWs(): Promise<void> {
-    if (!this.ideContextServer) {
+  private scheduleEditorContextRefresh(): void {
+    if (this.disposal || !this.ideContextServer || this.editorContextRefreshQueued) {
       return;
     }
+    this.editorContextRefreshQueued = true;
+    void this.enqueue(() => {
+      this.editorContextRefreshQueued = false;
+      return this.refreshEditorContextWs(this.isStarted);
+    });
+  }
+
+  private async refreshEditorContextWs(allowStart: boolean): Promise<void> {
+    const server = this.ideContextServer;
+    if (this.disposal || !server) {
+      return;
+    }
+    const needsTransport = allowStart && this.needsEditorContextTransport();
+    if (needsTransport === server.isRunning()) {
+      return;
+    }
+    const update = needsTransport ? this.startEditorContextWs(server) : this.stopEditorContextWs();
+    this.editorContextUpdate = update;
+    try {
+      await update;
+    } finally {
+      this.editorContextUpdate = undefined;
+    }
+  }
+
+  private needsEditorContextTransport(): boolean {
+    const config = vscode.workspace.getConfiguration("opencode-cli-sidebar");
+    return (
+      config.get<boolean>("autoShareContext", true) ||
+      config.get<string>("fileSendMode", "attachment") !== "path"
+    );
+  }
+
+  private async startEditorContextWs(server: IdeContextServer): Promise<void> {
     const folders =
       vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [];
     if (folders.length === 0) {
@@ -999,7 +1072,7 @@ export class SessionRuntime {
       return;
     }
     try {
-      const result = await this.ideContextServer.start(folders);
+      const result = await server.start(folders);
       if (result.started) {
         this.logger.info(
           `[TerminalProvider] Editor context WS on port ${result.port} (${result.reason})`,
@@ -1012,6 +1085,20 @@ export class SessionRuntime {
     } catch (error) {
       this.logger.warn(
         `[TerminalProvider] Failed to start editor context WS: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async stopEditorContextWs(): Promise<void> {
+    const server = this.ideContextServer;
+    if (!server?.isRunning()) {
+      return;
+    }
+    try {
+      await server.stop();
+    } catch (error) {
+      this.logger.warn(
+        `[TerminalProvider] Failed to stop editor context WS: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

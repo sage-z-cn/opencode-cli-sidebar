@@ -193,7 +193,7 @@ const GROUPS: GroupDef[] = [
         key: "autoShareContext",
         kind: "boolean",
         label: "Share editor context",
-        desc: "Share open files and selections with OpenCode. Takes effect the next time a session starts.",
+        desc: "Automatically share the active file and selection with OpenCode. Turning this off stops new updates, not manual attachments. To clear context already shown in OpenCode, use Remove editor context before sending.",
       },
       {
         key: "clearEditorContextOnClose",

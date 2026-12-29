@@ -51,8 +51,8 @@ export interface StartResult {
  * Otherwise it starts its own WS server, writes a lock file, and forwards
  * editor selection / @mention events.
  *
- * Lifecycle: construct once per extension activation; call `start()` before
- * spawning OpenCode and `stop()` when the session ends.
+ * Constructed once per extension activation. The session runtime starts or
+ * stops it based on whether automatic sharing or manual attachments need it.
  */
 export class IdeContextServer {
   private wss?: WebSocketServer;
@@ -66,6 +66,8 @@ export class IdeContextServer {
    * selection event (OpenCode accepts this before handshake completes).
    */
   private lastSelection?: EditorSelectionPayload;
+  /** Includes disconnected clients: they can retain context after losing the socket. */
+  private publishedSelection = false;
   /**
    * Optional live snapshot of the active editor. Used when a TUI connects
    * before any `selection_changed` event has fired (e.g. user already had a
@@ -234,6 +236,14 @@ export class IdeContextServer {
   public notifySelectionChanged(payload: EditorSelectionPayload): void {
     this.lastSelection = payload;
     this.broadcast(Method.SelectionChanged, payload);
+  }
+
+  /** Clears the cache and reports whether a TUI could still hold context. */
+  public disableSelectionSharing(): boolean {
+    this.clearSelection();
+    const published = this.publishedSelection;
+    this.publishedSelection = false;
+    return published;
   }
 
   /**
@@ -443,6 +453,7 @@ export class IdeContextServer {
       client.send(serialized);
       sent += 1;
     }
+    if (cached) this.publishedSelection = true;
 
     this.logger.debug(
       `[IdeContextServer] Broadcast ${method} to ${sent}/${openSockets.length} open client(s), readyClients=${this.readyClients.size}, ${serialized.length} bytes`,
@@ -487,6 +498,7 @@ export class IdeContextServer {
           params: this.lastSelection,
         });
         ws.send(serialized);
+        this.publishedSelection = true;
         this.logger.info(
           `[IdeContextServer] Replayed cached selection_changed (${reason} +${delayMs}ms) ${serialized.length} bytes file=${this.lastSelection.filePath}`,
         );

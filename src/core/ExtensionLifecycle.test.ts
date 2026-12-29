@@ -334,6 +334,26 @@ describe("ExtensionLifecycle", () => {
       expect(mockContext.subscriptions).toBeDefined();
     });
 
+    it("waits for provider shutdown before checking the editor connection", async () => {
+      let disposed = false;
+      const stop = vi.fn().mockResolvedValue(undefined);
+      Reflect.set(lifecycle, "tuiProvider", {
+        dispose: vi.fn(async () => {
+          await Promise.resolve();
+          disposed = true;
+        }),
+      });
+      Reflect.set(lifecycle, "ideContextServer", {
+        isRunning: () => !disposed,
+        stop,
+      });
+
+      await lifecycle.deactivate();
+
+      expect(disposed).toBe(true);
+      expect(stop).not.toHaveBeenCalled();
+    });
+
     it("should dispose wave services", async () => {
       await lifecycle.activate(mockContext);
       await lifecycle.deactivate();

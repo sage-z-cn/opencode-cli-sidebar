@@ -148,7 +148,7 @@ The extension communicates with OpenCode CLI via an HTTP API for reliable bidire
 - **Auto-Discovery**: Discovers the background service from its state file, with `opencode service status` as fallback
 - **Health Checks**: `GET /api/info` validates availability before sending commands
 - **Retry Logic**: Exponential backoff for reliable communication
-- **Context Sharing**: Automatically shares editor context on terminal open
+- **Context Sharing**: Optionally shares the active file and selection with OpenCode
 
 ### How It Works
 
@@ -158,7 +158,7 @@ The extension communicates with OpenCode CLI via an HTTP API for reliable bidire
 2. The extension reads the service URL and credentials from the service state file (`~/.local/state/opencode/service.json`; on Windows `AppData\Local\opencode\service.json` or `AppData\Roaming\opencode\service.json`), falling back to `opencode service status`
 3. All requests use HTTP Basic auth (user `opencode`, password from the service state file)
 4. Health checks use `GET /api/info`; workspace directories are resolved via `GET /api/location`
-5. `/tui/append-prompt` was removed in v2, so file references and context are typed directly into the terminal instead
+5. `/tui/append-prompt` was removed in v2, so plain-text sends go directly to terminal input. Editor context and file attachments use a separate editor connection.
 
 ### Configuration
 
@@ -171,13 +171,9 @@ The extension communicates with OpenCode CLI via an HTTP API for reliable bidire
 
 ## Auto-Context Sharing
 
-When enabled, the extension automatically shares editor context with OpenCode when the terminal opens:
+When enabled, the extension automatically shares the active file and selection with OpenCode as they change. Turning this off stops new updates and does not affect manual attachments. If editor context is still shown below the OpenCode prompt, open the OpenCode command palette (Ctrl+P by default) and choose **Remove editor context** before sending. This keeps your draft and manual attachments intact.
 
-- **Open Files**: Lists all currently open files
-- **Active Selection**: Includes line numbers for selected text
-- **Format**: `@path/to/file#L10-L20`
-
-This feature eliminates the need to manually share context when starting a new session.
+If automatic sharing is off and the file send mode is **Path text**, the sidebar does not reserve an editor connection. When the channel is available, switching back to **Attachment** lets OpenCode reconnect without restarting the terminal.
 
 > **Note on line numbers**: The extension shares 1-based line numbers (matching VS Code's displayed line numbers). However, OpenCode internally uses 0-based line numbers, so auto-context references like `#L52` may appear as `#51` inside OpenCode's context display. This is expected behavior, not a bug.
 
@@ -206,7 +202,7 @@ Available settings in VS Code settings (`Cmd+,` / `Ctrl+,`):
 | Setting                                    | Type    | Default  | Description                                      |
 | ------------------------------------------ | ------- | -------- | ------------------------------------------------ |
 | `opencode-cli-sidebar.httpTimeout`       | number  | `5000` | HTTP API request timeout in ms (1000-30000)      |
-| `opencode-cli-sidebar.autoShareContext`  | boolean | `true` | Auto-share editor context with OpenCode          |
+| `opencode-cli-sidebar.autoShareContext`  | boolean | `true` | Auto-share the active file and selection; does not affect manual file attachments |
 | `opencode-cli-sidebar.contextDebounceMs` | number  | `500`  | Debounce delay for context updates (100-5000 ms) |
 | `opencode-cli-sidebar.clearEditorContextOnClose` | boolean | `false` | Clear the cached editor context when no editor is open so a newly connected TUI does not receive a stale file |
 

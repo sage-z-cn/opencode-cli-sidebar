@@ -153,7 +153,7 @@
 - **自动发现**：从服务状态文件发现后台服务，失败时回退 `opencode service status`
 - **健康检查**：使用 `GET /api/info`，发送命令前验证可用性
 - **重试逻辑**：指数退避确保可靠通信
-- **上下文共享**：终端打开时自动共享编辑器上下文
+- **上下文共享**：可选择向 OpenCode 自动共享当前文件和选区
 
 ### 工作方式
 
@@ -163,17 +163,13 @@
 2. 扩展从服务状态文件读取服务地址与凭据（`~/.local/state/opencode/service.json`；Windows 下为 `AppData\Local\opencode\service.json` 或 `AppData\Roaming\opencode\service.json`），失败时回退到 `opencode service status`
 3. 所有请求使用 HTTP Basic 认证（用户名 `opencode`，密码来自服务状态文件）
 4. 健康检查使用 `GET /api/info`，工作区目录通过 `GET /api/location` 解析
-5. v2 移除了 `/tui/append-prompt`，文件引用和上下文改为直接写入终端输入
+5. v2 移除了 `/tui/append-prompt`，纯文本直接写入终端输入；编辑器上下文和文件附件通过独立的编辑器连接传递
 
 ## 自动上下文共享
 
-启用后，终端打开时自动共享编辑器上下文：
+启用后，扩展会在当前文件或选区变化时自动向 OpenCode 共享对应信息。关闭后停止共享新内容，不影响手动发送附件。如果 OpenCode 输入框下方仍显示编辑器上下文，请在发送前打开 OpenCode 命令面板（默认 Ctrl+P），选择 **Remove editor context**。这不会清除草稿或手动添加的附件。
 
-- **打开的文件**: 列出所有当前打开的文件
-- **活动选中内容**: 包含选中文本的行号
-- **格式**: `@path/to/file#L10-L20`
-
-此功能消除了手动共享上下文的需要。
+关闭自动共享且文件发送方式为「路径文本」时，侧边栏不会占用编辑器连接。通道可用时，切回「附件」后 OpenCode 无需重启终端即可重新连接。
 
 > **关于行号的说明**：扩展共享的是 1-based 行号（与 VS Code 显示的行号一致）。但 OpenCode 内部使用 0-based 行号，因此自动上下文中的 `#L52` 在 OpenCode 的上下文显示中可能表现为 `#51`。这是预期行为，并非 Bug。
 
@@ -202,7 +198,7 @@
 | 设置                                   | 类型    | 默认值  | 描述                                        |
 | -------------------------------------- | ------- | ------- | ------------------------------------------- |
 | `opencode-cli-sidebar.httpTimeout`      | number  | `5000`  | HTTP API 请求超时（毫秒，1000-30000）        |
-| `opencode-cli-sidebar.autoShareContext` | boolean | `true`  | 自动共享编辑器上下文给 OpenCode           |
+| `opencode-cli-sidebar.autoShareContext` | boolean | `true`  | 自动共享当前文件和选区；不影响手动发送附件 |
 | `opencode-cli-sidebar.contextDebounceMs` | number  | `500`   | 上下文更新防抖延迟（毫秒，100-5000）        |
 | `opencode-cli-sidebar.clearEditorContextOnClose` | boolean | `false` | 关闭所有编辑器时清空缓存的编辑器上下文，避免新连接的 TUI 收到已失效的文件 |
 

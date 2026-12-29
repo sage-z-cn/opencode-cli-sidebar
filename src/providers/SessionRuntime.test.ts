@@ -97,8 +97,8 @@ describe("SessionRuntime (native-only)", () => {
     vscode.workspace.workspaceFolders = undefined;
   });
 
-  afterEach(() => {
-    sessionRuntime?.dispose?.();
+  afterEach(async () => {
+    await sessionRuntime?.dispose();
     terminalManager.dispose();
     OutputChannelService.resetInstance();
     PortManager.resetInstance();
@@ -187,6 +187,156 @@ describe("SessionRuntime (native-only)", () => {
     await sessionRuntime.startOpenCode();
 
     expect(sessionRuntime.isStartedFlag()).toBe(true);
+  });
+
+  describe("editor context transport", () => {
+    function setup(autoShareContext: boolean, fileSendMode?: string) {
+      const workspacePath = process.cwd();
+      vscode.workspace.workspaceFolders = [{ uri: { fsPath: workspacePath } }];
+      const settings = { autoShareContext, fileSendMode };
+      vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+        get: vi.fn((key: string, defaultValue?: unknown) => {
+          if (key === "autoShareContext") return settings.autoShareContext;
+          if (key === "fileSendMode") return settings.fileSendMode ?? defaultValue;
+          return defaultValue;
+        }),
+        update: vi.fn(),
+      } as any);
+      const order: string[] = [];
+      let running = false;
+      const markStarted = () => {
+        running = true;
+        order.push("context-ready");
+        return { started: true, port: 49375, reason: "test server" };
+      };
+      const markStopped = () => {
+        running = false;
+        order.push("context-stopped");
+      };
+      const start = vi.fn<IdeContextServer["start"]>(async () => {
+        await Promise.resolve();
+        return markStarted();
+      });
+      const stop = vi.fn<IdeContextServer["stop"]>(async () => markStopped());
+      const ideContextServer: Pick<IdeContextServer, "start" | "stop" | "isRunning"> =
+        { start, stop, isRunning: () => running };
+      sessionRuntime = createSessionRuntime({
+        ideContextServer: ideContextServer as IdeContextServer,
+      });
+      const create = terminalManager.createTerminal.bind(terminalManager);
+      const createTerminal = vi.spyOn(terminalManager, "createTerminal")
+        .mockImplementation((...args) => {
+          order.push("spawn");
+          return create(...args);
+        });
+      function change<K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) {
+        settings[key] = value;
+        const [listener] = vi.mocked(vscode.workspace.onDidChangeConfiguration).mock.lastCall!;
+        listener({
+          affectsConfiguration: (section: string) => section === `opencode-cli-sidebar.${key}`,
+        });
+      }
+      return { workspacePath, order, start, stop, markStarted, markStopped, createTerminal, change };
+    }
+
+    it.each([
+      { autoShare: false, fileMode: "path", needed: false },
+      { autoShare: false, fileMode: "attachment", needed: true },
+      { autoShare: true, fileMode: "path", needed: true },
+      { autoShare: true, fileMode: "attachment", needed: true },
+      { autoShare: false, fileMode: undefined, needed: true },
+      { autoShare: false, fileMode: "unknown", needed: true },
+    ])("uses transport=$needed before spawn for autoShare=$autoShare and fileMode=$fileMode", async ({
+      autoShare, fileMode, needed,
+    }) => {
+      const { workspacePath, order, start } = setup(autoShare, fileMode);
+
+      await sessionRuntime.startOpenCode();
+
+      if (needed) {
+        expect(start).toHaveBeenCalledExactlyOnceWith([workspacePath]);
+      } else {
+        expect(start).not.toHaveBeenCalled();
+      }
+      expect(order).toEqual(needed ? ["context-ready", "spawn"] : ["spawn"]);
+    });
+
+    it("reconciles both settings in a running session without respawning or overlapping transport operations", async () => {
+      const { start, stop, change, markStopped, order, createTerminal } = setup(false, "path");
+      change("fileSendMode", "attachment");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(start).not.toHaveBeenCalled();
+      change("fileSendMode", "path");
+
+      await sessionRuntime.startOpenCode();
+      expect(start).not.toHaveBeenCalled();
+
+      change("autoShareContext", true);
+      await vi.waitFor(() => expect(order).toEqual(["spawn", "context-ready"]));
+      change("fileSendMode", "attachment");
+      change("autoShareContext", false);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(stop).not.toHaveBeenCalled();
+
+      let finishStop!: () => void;
+      const stopPending = new Promise<void>((resolve) => { finishStop = resolve; });
+      stop.mockImplementationOnce(async () => {
+        await stopPending;
+        markStopped();
+      });
+      change("fileSendMode", "path");
+      try {
+        await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+        change("autoShareContext", true);
+        change("autoShareContext", false);
+        change("fileSendMode", "attachment");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(start).toHaveBeenCalledTimes(1);
+      } finally {
+        finishStop();
+      }
+
+      await vi.waitFor(() => expect(order).toEqual([
+        "spawn", "context-ready", "context-stopped", "context-ready",
+      ]));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(createTerminal).toHaveBeenCalledTimes(1);
+
+      const process = createTerminal.mock.results[0].value.process as unknown as nodePtyTypes.MockPtyProcess;
+      process._simulateExit(0);
+      await vi.waitFor(() => expect(order[order.length - 1]).toBe("context-stopped"));
+      expect(stop).toHaveBeenCalledTimes(2);
+      expect(sessionRuntime.isStartedFlag()).toBe(false);
+    });
+
+    it("awaits in-flight transport startup on dispose and does not restart or spawn", async () => {
+      const { start, stop, change, markStarted, order, createTerminal } = setup(false, "attachment");
+      let finishStart!: () => void;
+      const startPending = new Promise<void>((resolve) => { finishStart = resolve; });
+      start.mockImplementationOnce(async () => {
+        await startPending;
+        return markStarted();
+      });
+      const launch = sessionRuntime.startOpenCode();
+      let disposal: Promise<void> | undefined;
+      try {
+        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+        change("fileSendMode", "path");
+        disposal = sessionRuntime.dispose();
+        change("autoShareContext", true);
+        expect(stop).not.toHaveBeenCalled();
+      } finally {
+        finishStart();
+      }
+
+      await Promise.all([disposal, launch]);
+      expect(order).toEqual(["context-ready", "context-stopped"]);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(createTerminal).not.toHaveBeenCalled();
+    });
   });
 
   it("encodes input as key sequences when the native client is selected", async () => {
