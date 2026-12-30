@@ -230,6 +230,13 @@
           "default": "attachment",
           "description": "%configuration.opencode-cli-sidebar.fileSendMode.description%"
         },
+        "opencode-cli-sidebar.fileAttachmentMaxKiB": {
+          "type": "number",
+          "default": 32,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "%configuration.opencode-cli-sidebar.fileAttachmentMaxKiB.description%"
+        },
         "opencode-cli-sidebar.shellPath": {
           "type": "string",
           "default": "",

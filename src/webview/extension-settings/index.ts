@@ -190,6 +190,14 @@ const GROUPS: GroupDef[] = [
         ],
       },
       {
+        key: "fileAttachmentMaxKiB",
+        kind: "number",
+        label: "Max attachment size (KiB)",
+        desc: "Files larger than this are sent as @path text instead of attachments, so the model reads them on demand instead of loading the whole file into context. Image files are exempt and left to OpenCode. 1-64 KiB, default 32.",
+        min: 1,
+        max: 64,
+      },
+      {
         key: "autoShareContext",
         kind: "boolean",
         label: "Share editor context",

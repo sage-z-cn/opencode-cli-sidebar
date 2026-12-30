@@ -6,7 +6,9 @@ import {
   type ReferencePathStyle,
 } from "../../providers/relativeReference";
 import {
+  getAttachmentLimitBytes,
   isAttachmentOversize,
+  isAttachmentOverServerLimit,
   MAX_ATTACHMENT_BYTES,
 } from "../../services/ideContext/mentionLimits";
 import type { EditorMentionPayload } from "../../services/ideContext/protocol";
@@ -116,7 +118,7 @@ type FileSendMode = "attachment" | "path";
  *
  * `path` keeps every reference off the attachment channel. `attachment` is the
  * default and still degrades to path text on its own when the channel is
- * unavailable or a file exceeds OpenCode's attachment size ceiling. Unknown
+ * unavailable or a file exceeds the inline attachment size cutoff. Unknown
  * values fall back to `attachment`.
  */
 function getFileSendMode(): FileSendMode {
@@ -175,11 +177,40 @@ function wholeFileMention(uri: vscode.Uri): EditorMentionPayload {
 }
 
 /**
- * Splits URIs by whether OpenCode can accept them as attachments.
+ * Bytes OpenCode will attach for a line-ranged mention: whole lines from the
+ * first selected line through the last, joined with the document's EOL.
+ * Mirrors the server's line slice so the inline cutoff applies to what
+ * actually enters the prompt rather than the whole file.
+ */
+function selectedLineBytes(
+  document: vscode.TextDocument,
+  selection: vscode.Selection,
+): number {
+  const first = Math.min(selection.start.line, selection.end.line);
+  const last = Math.max(selection.start.line, selection.end.line);
+  const newlineBytes =
+    (document as { eol?: number }).eol === 2 /* vscode.EndOfLine.CRLF */ ? 2 : 1;
+  let bytes = 0;
+  for (let line = first; line <= last; line++) {
+    bytes += Buffer.byteLength(document.lineAt(line).text, "utf8");
+    if (line < last) bytes += newlineBytes;
+    if (newlineBytes === 2) bytes += 1; // split on LF keeps each line's trailing CR
+  }
+  return bytes;
+}
+
+/** Distinct attachment limits that caused `uris` to fall back, for diagnostics. */
+function oversizeLimits(uris: vscode.Uri[]): string {
+  return [...new Set(uris.map((uri) => getAttachmentLimitBytes(uri.fsPath)))]
+    .join(",");
+}
+
+/**
+ * Splits URIs by whether they should go through the attachment channel.
  *
- * The mention channel hands the TUI a file URI that the OpenCode server reads
- * and rejects when it exceeds `MAX_ATTACHMENT_BYTES`; oversized files must
- * therefore stay on the typed `@path` text path. Directories and non-local
+ * OpenCode inlines a text attachment in full into the prompt, so files above
+ * the configured `fileAttachmentMaxKiB` cutoff must stay on the typed `@path`
+ * text path and be read on demand. Directories (listing only) and non-local
  * URIs are never classified as oversize.
  */
 function partitionByAttachmentLimit(uris: vscode.Uri[]): {
@@ -212,8 +243,8 @@ interface SendUrisOptions {
 /**
  * Delivers file references to the OpenCode TUI composer as `at_mentioned`
  * attachments, falling back to typed `@path` text over the terminal
- * whenever the mention channel is unavailable or a file exceeds OpenCode's
- * attachment size ceiling. Files and directories ride the same channel;
+ * whenever the mention channel is unavailable or a file exceeds the inline
+ * attachment size cutoff. Files and directories ride the same channel;
  * whole-file and directory payloads carry the `(0, 0)` no-range sentinel.
  *
  * `options.textOnly` bypasses the attachment channel entirely, which the
@@ -273,7 +304,7 @@ function sendUrisToOpencode(
     if (oversize.length > 0) {
       const oversizeRefs = oversize.map(formatReference);
       deps.outputChannel?.info(
-        `[DIAG:${logTag}] attachment limit exceeded, falling back to terminal text fileCount=${oversize.length} limitBytes=${MAX_ATTACHMENT_BYTES} refs="${oversizeRefs.join(" ")}"`,
+        `[DIAG:${logTag}] attachment limit exceeded, falling back to terminal text fileCount=${oversize.length} limitBytes=${oversizeLimits(oversize)} refs="${oversizeRefs.join(" ")}"`,
       );
       textRefs.push(...oversizeRefs);
     }
@@ -382,15 +413,24 @@ export function registerTerminalCommands(
             lineEnd: selection.end.line + 1,
           };
 
-      // The server reads the whole file before applying the line range, so an
-      // oversized file must fall back even when only a few lines are selected.
+      // Selection attachments inline only the selected lines, so the
+      // configured cutoff is measured against those lines. The whole file is
+      // still bounded by the server ceiling: it reads the file before slicing.
       const attachmentMode = getFileSendMode() === "attachment";
-      const oversize =
-        attachmentMode &&
-        editor.document.uri.scheme === "file" &&
-        isAttachmentOversize(editor.document.uri.fsPath);
+      let oversizeLimitBytes: number | undefined;
+      if (attachmentMode && editor.document.uri.scheme === "file") {
+        const fsPath = editor.document.uri.fsPath;
+        const limit = getAttachmentLimitBytes(fsPath);
+        if (isAttachmentOverServerLimit(fsPath)) {
+          oversizeLimitBytes = MAX_ATTACHMENT_BYTES;
+        } else if (selection.isEmpty) {
+          if (isAttachmentOversize(fsPath, limit)) oversizeLimitBytes = limit;
+        } else if (selectedLineBytes(editor.document, selection) > limit) {
+          oversizeLimitBytes = limit;
+        }
+      }
 
-      if (attachmentMode && !oversize && deps.sendFileMentions?.([payload])) {
+      if (attachmentMode && oversizeLimitBytes === undefined && deps.sendFileMentions?.([payload])) {
         deps.outputChannel?.info(
           `[DIAG:sendAtMention] mention file="${payload.filePath}#${payload.lineStart}-${payload.lineEnd}"`,
         );
@@ -398,9 +438,9 @@ export function registerTerminalCommands(
         return;
       }
 
-      if (oversize) {
+      if (oversizeLimitBytes !== undefined) {
         deps.outputChannel?.info(
-          `[DIAG:sendAtMention] attachment limit exceeded, falling back to terminal text limitBytes=${MAX_ATTACHMENT_BYTES}`,
+          `[DIAG:sendAtMention] attachment limit exceeded, falling back to terminal text limitBytes=${oversizeLimitBytes}`,
         );
       }
 
@@ -465,7 +505,7 @@ export function registerTerminalCommands(
           return;
         }
         deps.outputChannel?.info(
-          `[DIAG:sendAllOpenFiles] attachment limit exceeded, falling back to terminal text fileCount=${oversize.length} limitBytes=${MAX_ATTACHMENT_BYTES}`,
+          `[DIAG:sendAllOpenFiles] attachment limit exceeded, falling back to terminal text fileCount=${oversize.length} limitBytes=${oversizeLimits(oversize)}`,
         );
       }
 

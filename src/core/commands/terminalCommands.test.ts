@@ -7,7 +7,13 @@ import type { TerminalProvider } from "../../providers/TerminalProvider";
 import type { OpenCodeUpdateService } from "../../services/OpenCodeUpdateService";
 import type { OutputChannelService } from "../../services/OutputChannelService";
 import type { OpenCodeFileReference } from "../../services/aiTools/OpenCodeToolOperator";
-import { MAX_ATTACHMENT_BYTES } from "../../services/ideContext/mentionLimits";
+import {
+  DEFAULT_MAX_INLINE_ATTACHMENT_KIB,
+  MAX_ATTACHMENT_BYTES,
+} from "../../services/ideContext/mentionLimits";
+
+const DEFAULT_MAX_INLINE_ATTACHMENT_BYTES =
+  DEFAULT_MAX_INLINE_ATTACHMENT_KIB * 1024;
 
 const vscode = await vi.importActual<typeof vscodeTypes>(
   "../../test/mocks/vscode",
@@ -21,7 +27,27 @@ vi.mock("vscode", async () => {
 vi.mock("fs", () => ({
   statSync: vi.fn(),
   readFileSync: vi.fn(),
+  openSync: vi.fn(),
+  readSync: vi.fn(),
+  closeSync: vi.fn(),
 }));
+
+const PNG_HEADER = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+function mockFileHeader(bytes: Buffer): void {
+  vi.mocked(fs.openSync).mockReturnValue(3);
+  vi.mocked(fs.readSync).mockImplementation(((
+    _fd: number,
+    buffer: Buffer,
+  ): number => {
+    const length = Math.min(bytes.length, buffer.length);
+    bytes.copy(buffer, 0, 0, length);
+    return length;
+  }) as never);
+  vi.mocked(fs.closeSync).mockReturnValue(undefined);
+}
 
 type CommandCallback = (...args: unknown[]) => unknown;
 
@@ -61,7 +87,11 @@ function createOutputChannelMock(): OutputChannelMock {
 }
 
 function mockSettings(
-  overrides: { autoFocusOnSend?: boolean; fileSendMode?: string } = {},
+  overrides: {
+    autoFocusOnSend?: boolean;
+    fileSendMode?: string;
+    fileAttachmentMaxKiB?: number;
+  } = {},
 ): void {
   const configuration = {
     get: vi.fn((key: string, defaultValue?: unknown) => {
@@ -138,6 +168,7 @@ describe("registerTerminalCommands", () => {
     vi.mocked(fs.statSync).mockImplementation(() => {
       throw new Error("ENOENT");
     });
+    mockFileHeader(Buffer.from("plain text\n"));
   });
 
   afterEach(() => {
@@ -771,7 +802,7 @@ describe("registerTerminalCommands", () => {
     vi.mocked(fs.statSync).mockImplementation(((p: unknown) => {
       if (String(p) === "/workspace/huge.log") {
         return {
-          size: MAX_ATTACHMENT_BYTES + 1,
+          size: DEFAULT_MAX_INLINE_ATTACHMENT_BYTES + 1,
           isDirectory: () => false,
         };
       }
@@ -796,6 +827,148 @@ describe("registerTerminalCommands", () => {
     expect(deps.sendPrompt).toHaveBeenCalledWith("@/workspace/huge.log ");
   });
 
+  it("honours the fileAttachmentMaxKiB setting when deciding attachment fallback", () => {
+    mockSettings({ autoFocusOnSend: true, fileAttachmentMaxKiB: 16 });
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatUriReference).mockImplementation(
+      (uri) => `@${uri.fsPath}`,
+    );
+    vi.mocked(fs.statSync).mockImplementation(((p: unknown) => {
+      if (String(p) === "/workspace/medium.har") {
+        return {
+          size: 20 * 1024,
+          isDirectory: () => false,
+        };
+      }
+      if (String(p) === "/workspace/small.ts") {
+        return {
+          size: 8 * 1024,
+          isDirectory: () => false,
+        };
+      }
+      throw new Error("ENOENT");
+    }) as never);
+    const commands = registerAndGetCommands(deps);
+    const sendToOpencode = getCommand(
+      commands,
+      "opencode-cli-sidebar.sendToOpencode",
+    );
+
+    sendToOpencode("ignored", [
+      vscode.Uri.file("/workspace/medium.har"),
+      vscode.Uri.file("/workspace/small.ts"),
+    ]);
+    vi.advanceTimersByTime(100);
+
+    expect(sendFileMentions).toHaveBeenCalledWith([
+      { filePath: "/workspace/small.ts", lineStart: 0, lineEnd: 0 },
+    ]);
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@/workspace/medium.har ");
+  });
+
+  it("keeps image files on the attachment channel regardless of the size cutoff", () => {
+    mockSettings({ autoFocusOnSend: true, fileAttachmentMaxKiB: 16 });
+    mockFileHeader(PNG_HEADER);
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatUriReference).mockImplementation(
+      (uri) => `@${uri.fsPath}`,
+    );
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: 2 * 1024 * 1024,
+      isDirectory: () => false,
+    } as never);
+    const commands = registerAndGetCommands(deps);
+    const sendToOpencode = getCommand(
+      commands,
+      "opencode-cli-sidebar.sendToOpencode",
+    );
+
+    sendToOpencode("ignored", [vscode.Uri.file("/workspace/screenshot.png")]);
+    vi.advanceTimersByTime(100);
+
+    expect(sendFileMentions).toHaveBeenCalledWith([
+      { filePath: "/workspace/screenshot.png", lineStart: 0, lineEnd: 0 },
+    ]);
+    expect(deps.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("measures a selection mention by its selected lines instead of whole-file size", () => {
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: 100 * 1024,
+      isDirectory: () => false,
+    } as never);
+    const document = new vscode.TextDocument(
+      vscode.Uri.file("/workspace/big.ts"),
+      "line one\nline two\nline three",
+    );
+    vscode.window.activeTextEditor = new vscode.TextEditor(
+      document,
+      new vscode.Selection(0, 0, 1, 8),
+    );
+    const commands = registerAndGetCommands(deps);
+    getCommand(commands, "opencode-cli-sidebar.sendAtMention")();
+
+    expect(sendFileMentions).toHaveBeenCalledWith([
+      { filePath: "/workspace/big.ts", lineStart: 1, lineEnd: 2 },
+    ]);
+    expect(deps.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("falls back for a selection whose lines exceed the configured cutoff", () => {
+    mockSettings({ autoFocusOnSend: true, fileAttachmentMaxKiB: 16 });
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatEditorReference).mockReturnValue(
+      "@src/big.ts#L1-2",
+    );
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: 100 * 1024,
+      isDirectory: () => false,
+    } as never);
+    const document = new vscode.TextDocument(
+      vscode.Uri.file("/workspace/big.ts"),
+      "a".repeat(20 * 1024) + "\n" + "b".repeat(20 * 1024),
+    );
+    vscode.window.activeTextEditor = new vscode.TextEditor(
+      document,
+      new vscode.Selection(0, 0, 1, 1),
+    );
+    const commands = registerAndGetCommands(deps);
+    getCommand(commands, "opencode-cli-sidebar.sendAtMention")();
+
+    expect(sendFileMentions).not.toHaveBeenCalled();
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@src/big.ts#L1-2 ");
+  });
+
+  it("falls back for any selection when the whole file exceeds the server ceiling", () => {
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatEditorReference).mockReturnValue(
+      "@src/huge.ts#L1-2",
+    );
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: MAX_ATTACHMENT_BYTES + 1,
+      isDirectory: () => false,
+    } as never);
+    const document = new vscode.TextDocument(
+      vscode.Uri.file("/workspace/huge.ts"),
+      "line one\nline two",
+    );
+    vscode.window.activeTextEditor = new vscode.TextEditor(
+      document,
+      new vscode.Selection(0, 0, 1, 8),
+    );
+    const commands = registerAndGetCommands(deps);
+    getCommand(commands, "opencode-cli-sidebar.sendAtMention")();
+
+    expect(sendFileMentions).not.toHaveBeenCalled();
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@src/huge.ts#L1-2 ");
+  });
+
   it("sends every file as terminal text when all exceed the attachment limit", () => {
     const sendFileMentions = vi.fn(() => true);
     const deps = createDependencies({ sendFileMentions });
@@ -803,7 +976,7 @@ describe("registerTerminalCommands", () => {
       (uri) => `@${uri.fsPath}`,
     );
     vi.mocked(fs.statSync).mockReturnValue({
-      size: MAX_ATTACHMENT_BYTES + 1,
+      size: DEFAULT_MAX_INLINE_ATTACHMENT_BYTES + 1,
       isDirectory: () => false,
     } as never);
     const commands = registerAndGetCommands(deps);
@@ -828,11 +1001,11 @@ describe("registerTerminalCommands", () => {
     const sendFileMentions = vi.fn(() => true);
     const deps = createDependencies({ sendFileMentions });
     vi.mocked(fs.statSync).mockReturnValue({
-      size: MAX_ATTACHMENT_BYTES + 1,
+      size: DEFAULT_MAX_INLINE_ATTACHMENT_BYTES + 1,
       isDirectory: () => false,
     } as never);
     vi.mocked(deps.provider!.formatEditorReference).mockReturnValue(
-      "@src/huge.log#L2",
+      "@src/huge.log",
     );
     const document = new vscode.TextDocument(
       vscode.Uri.file("/workspace/huge.log"),
@@ -840,14 +1013,14 @@ describe("registerTerminalCommands", () => {
     );
     vscode.window.activeTextEditor = new vscode.TextEditor(
       document,
-      new vscode.Selection(1, 0, 3, 5),
+      new vscode.Selection(0, 0, 0, 0),
     );
 
     const commands = registerAndGetCommands(deps);
     getCommand(commands, "opencode-cli-sidebar.sendAtMention")();
 
     expect(sendFileMentions).not.toHaveBeenCalled();
-    expect(deps.sendPrompt).toHaveBeenCalledWith("@src/huge.log#L2 ");
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@src/huge.log ");
   });
 
   it("keeps allowed open files as mentions and falls back for oversized ones", () => {
@@ -859,7 +1032,7 @@ describe("registerTerminalCommands", () => {
     vi.mocked(fs.statSync).mockImplementation(((p: unknown) => ({
       size:
         String(p) === "/workspace/huge.log"
-          ? MAX_ATTACHMENT_BYTES + 1
+          ? DEFAULT_MAX_INLINE_ATTACHMENT_BYTES + 1
           : 100,
       isDirectory: () => false,
     })) as never);
