@@ -14,6 +14,7 @@ export interface WebviewTerminalConfig {
   sendKeybindingsToShell?: boolean;
   focusIndicatorMode?: string;
   focusIndicatorBorderWidth?: number;
+  isEditorTab?: boolean;
 }
 
 export interface WebviewHtmlParams {
@@ -60,6 +61,7 @@ export function renderWebviewHtml({
     `data-send-keybindings-to-shell="${terminalConfig.sendKeybindingsToShell}"`,
     `data-focus-indicator-mode="${escapeHtml(terminalConfig.focusIndicatorMode ?? "bottomBorder")}"`,
     `data-focus-indicator-border-width="${terminalConfig.focusIndicatorBorderWidth ?? 2}"`,
+    `data-is-editor-tab="${terminalConfig.isEditorTab ?? false}"`,
   ].join(" ");
 
   return `<!doctype html>

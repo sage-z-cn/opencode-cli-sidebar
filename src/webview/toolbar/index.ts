@@ -138,22 +138,24 @@ export function setupFontSizeMenu(
   renderFontSizeCurrent(getTerminal);
 }
 
-export function updateEditorAttachmentIcon(isEditorTab: boolean): void {
+export function updateEditorAttachmentIcon(isEditorTab?: boolean): void {
+  const root = document.getElementById("root");
+  if (root && isEditorTab !== undefined) {
+    // Keep config pushes that arrive before the toolbar mounts.
+    root.dataset.isEditorTab = String(isEditorTab);
+  }
+  const inEditor = isEditorTab ?? (root?.dataset.isEditorTab === "true");
   const iconEl = document.getElementById("settings-toggle-editor-icon");
   const label = document.getElementById("settings-toggle-editor-label");
   if (iconEl) {
-    iconEl.innerHTML = isEditorTab
+    iconEl.innerHTML = inEditor
       ? icon(ICONS.arrowUpLeft)
       : icon(ICONS.arrowUpRight);
   }
   if (label) {
-    label.textContent = isEditorTab
-      ? has("Switch to Sidebar")
-        ? translate("Switch to Sidebar")
-        : "Switch to Sidebar"
-      : has("Switch to Editor")
-        ? translate("Switch to Editor")
-        : "Switch to Editor";
+    label.textContent = inEditor
+      ? translate("Switch to Secondary Side Bar")
+      : translate("Switch to Editor");
   }
 }
 
@@ -298,6 +300,8 @@ export function setupSettingsButton(): void {
   const host = document.querySelector(".settings-host");
 
   if (!btn || !dropdown) return;
+
+  updateEditorAttachmentIcon();
 
   let leaveTimer: ReturnType<typeof setTimeout> | null = null;
 

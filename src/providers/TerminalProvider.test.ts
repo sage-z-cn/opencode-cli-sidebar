@@ -184,6 +184,17 @@ describe("TerminalProvider", () => {
     expect(view.webview.html).toContain('id="root"');
     expect(view.webview.html).toContain("webview.js");
     expect(view.webview.html).toContain("data-font-size");
+    expect(view.webview.html).toContain('data-is-editor-tab="false"');
+  });
+
+  it("includes the editor location in the initial panel HTML", async () => {
+    mockConfiguration();
+    provider = createProvider();
+
+    await provider.openInEditorTab();
+
+    const panel = vscode.window.createWebviewPanel.mock.results[0]?.value;
+    expect(panel?.webview.html).toContain('data-is-editor-tab="true"');
   });
 
   it("restores a restorable disconnected process on webview view resolve", async () => {
