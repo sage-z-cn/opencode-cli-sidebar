@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
 import zhCN from "../../../l10n/bundle.l10n.zh-cn.json";
+import { ICONS, icon } from "../shared/icons";
 import { setStrings } from "../shared/i18n/core";
 import { setupSettingsButton, updateEditorAttachmentIcon } from "./index";
 import { Toolbar } from "./Toolbar";
@@ -36,16 +37,21 @@ afterEach(() => {
 });
 
 it.each([
-  [false, "切换到编辑器"],
-  [true, "切换到辅助侧栏"],
+  [false, "切换到编辑器", ICONS.arrowUpLeft],
+  [true, "切换到辅助侧栏", ICONS.arrowUpRight],
 ])(
-  "labels the first menu opening for editor location %s",
-  (isEditorTab, label) => {
+  "shows the correct label and arrow on first menu opening for editor location %s",
+  (isEditorTab, label, arrow) => {
     setStrings(zhCN);
 
     openSettingsMenu(createRoot(isEditorTab));
 
     expect(switchLabel()).toBe(label);
+    const expectedIcon = document.createElement("span");
+    expectedIcon.innerHTML = icon(arrow);
+    expect(
+      document.getElementById("settings-toggle-editor-icon")?.innerHTML,
+    ).toBe(expectedIcon.innerHTML);
   },
 );
 

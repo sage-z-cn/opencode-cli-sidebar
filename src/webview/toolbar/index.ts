@@ -149,8 +149,8 @@ export function updateEditorAttachmentIcon(isEditorTab?: boolean): void {
   const label = document.getElementById("settings-toggle-editor-label");
   if (iconEl) {
     iconEl.innerHTML = inEditor
-      ? icon(ICONS.arrowUpLeft)
-      : icon(ICONS.arrowUpRight);
+      ? icon(ICONS.arrowUpRight)
+      : icon(ICONS.arrowUpLeft);
   }
   if (label) {
     label.textContent = inEditor
