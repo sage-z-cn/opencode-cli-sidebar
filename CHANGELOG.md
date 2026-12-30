@@ -5,6 +5,14 @@ All notable changes to the "OpenCode CLI Sidebar" extension will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+#### 6.4.0
+**New Features**
+- **Attachments**: Add the `fileAttachmentMaxKiB` setting (1-64 KiB, default 32) to cap the file size sent as an attachment. Larger files fall back to `@path` text so the model reads them on demand; image files are detected by content and exempt from the cutoff up to OpenCode's 20 MiB limit.
+
+**Bug Fixes**
+- **Toolbar**: Correct the toggle editor arrow direction.
+- **Toolbar**: Keep the editor tab location in sync with the settings menu.
+
 #### 6.3.1
 **Bug Fixes**
 - **Context**: Stop sending and replaying editor context when automatic sharing is disabled, without disabling manual file attachments. If OpenCode already received context, explain how to remove it before sending.
