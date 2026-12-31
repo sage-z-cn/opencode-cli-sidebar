@@ -2,13 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "fs";
 import * as vscode from "vscode";
 import {
+  DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES,
+  DEFAULT_DIRECTORY_LISTING_MAX_KIB,
   DEFAULT_MAX_INLINE_ATTACHMENT_KIB,
+  describeAttachmentLimit,
   getAttachmentLimitBytes,
+  getDirectoryListingMaxBytes,
+  getDirectoryListingMaxEntries,
   getMaxInlineAttachmentBytes,
   isAttachmentOversize,
   isAttachmentOverServerLimit,
   MAX_ATTACHMENT_BYTES,
+  MAX_DIRECTORY_LISTING_MAX_ENTRIES,
+  MAX_DIRECTORY_LISTING_MAX_KIB,
   MAX_INLINE_ATTACHMENT_KIB,
+  MIN_DIRECTORY_LISTING_MAX_ENTRIES,
+  MIN_DIRECTORY_LISTING_MAX_KIB,
   MIN_INLINE_ATTACHMENT_KIB,
 } from "./mentionLimits";
 
@@ -17,7 +26,38 @@ vi.mock("fs", () => ({
   openSync: vi.fn(),
   readSync: vi.fn(),
   closeSync: vi.fn(),
+  opendirSync: vi.fn(),
 }));
+
+interface MockDirectoryEntry {
+  name: string;
+  directory?: boolean;
+  other?: boolean;
+}
+
+function mockDirectory(entries: MockDirectoryEntry[]): {
+  readCalls: () => number;
+  closeSync: ReturnType<typeof vi.fn>;
+} {
+  let index = 0;
+  let readCalls = 0;
+  const closeSync = vi.fn();
+  const dir = {
+    readSync: (): unknown => {
+      readCalls += 1;
+      const next = entries[index++];
+      if (next === undefined) return null;
+      return {
+        name: next.name,
+        isDirectory: () => Boolean(next.directory),
+        isFile: () => !next.directory && !next.other,
+      };
+    },
+    closeSync,
+  };
+  vi.mocked(fs.opendirSync).mockReturnValue(dir as never);
+  return { readCalls: () => readCalls, closeSync };
+}
 
 const PNG_HEADER = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -32,16 +72,18 @@ function mockStat(size: number, isDirectory = false): void {
   } as never);
 }
 
-function mockSetting(value?: unknown): void {
+function mockSettings(values: Record<string, unknown> = {}): void {
   vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
     get: vi.fn((key: string, defaultValue?: unknown) =>
-      key === "fileAttachmentMaxKiB" && value !== undefined
-        ? value
-        : defaultValue,
+      key in values ? values[key] : defaultValue,
     ),
     inspect: vi.fn(),
     update: vi.fn(),
   } as never);
+}
+
+function mockSetting(value?: unknown): void {
+  mockSettings(value === undefined ? {} : { fileAttachmentMaxKiB: value });
 }
 
 function mockHeader(bytes: Buffer): void {
@@ -61,6 +103,7 @@ describe("mentionLimits", () => {
   beforeEach(() => {
     mockSetting();
     mockHeader(PLAIN_TEXT);
+    mockDirectory([]);
   });
 
   afterEach(() => {
@@ -76,6 +119,50 @@ describe("mentionLimits", () => {
     expect(MIN_INLINE_ATTACHMENT_KIB).toBe(1);
     expect(MAX_INLINE_ATTACHMENT_KIB).toBe(64);
     expect(getMaxInlineAttachmentBytes()).toBe(32 * 1024);
+  });
+
+  it("defaults directory listing caps to 256 entries and 8 KiB", () => {
+    expect(DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES).toBe(256);
+    expect(MIN_DIRECTORY_LISTING_MAX_ENTRIES).toBe(1);
+    expect(MAX_DIRECTORY_LISTING_MAX_ENTRIES).toBe(1024);
+    expect(DEFAULT_DIRECTORY_LISTING_MAX_KIB).toBe(8);
+    expect(MIN_DIRECTORY_LISTING_MAX_KIB).toBe(1);
+    expect(MAX_DIRECTORY_LISTING_MAX_KIB).toBe(64);
+    expect(getDirectoryListingMaxEntries()).toBe(256);
+    expect(getDirectoryListingMaxBytes()).toBe(8 * 1024);
+  });
+
+  it("uses configured directory listing caps", () => {
+    mockSettings({
+      fileAttachmentDirectoryMaxEntries: 5,
+      fileAttachmentDirectoryMaxKiB: 2,
+    });
+
+    expect(getDirectoryListingMaxEntries()).toBe(5);
+    expect(getDirectoryListingMaxBytes()).toBe(2 * 1024);
+  });
+
+  it("clamps out-of-range and invalid directory cap values", () => {
+    mockSettings({
+      fileAttachmentDirectoryMaxEntries: 99999,
+      fileAttachmentDirectoryMaxKiB: 1024,
+    });
+    expect(getDirectoryListingMaxEntries()).toBe(1024);
+    expect(getDirectoryListingMaxBytes()).toBe(64 * 1024);
+
+    mockSettings({
+      fileAttachmentDirectoryMaxEntries: 0,
+      fileAttachmentDirectoryMaxKiB: 0,
+    });
+    expect(getDirectoryListingMaxEntries()).toBe(1);
+    expect(getDirectoryListingMaxBytes()).toBe(1024);
+
+    mockSettings({
+      fileAttachmentDirectoryMaxEntries: Number.NaN,
+      fileAttachmentDirectoryMaxKiB: "8",
+    });
+    expect(getDirectoryListingMaxEntries()).toBe(256);
+    expect(getDirectoryListingMaxBytes()).toBe(8 * 1024);
   });
 
   it("uses the configured fileAttachmentMaxKiB value", () => {
@@ -170,10 +257,95 @@ describe("mentionLimits", () => {
     expect(isAttachmentOverServerLimit("/workspace/components")).toBe(false);
   });
 
-  it("accepts directories regardless of their reported size", () => {
+  it("accepts small directories regardless of their reported size", () => {
     mockStat(MAX_INLINE_ATTACHMENT_KIB * 1024 * 2, true);
+    mockDirectory([
+      { name: "src", directory: true },
+      { name: "README.md" },
+    ]);
 
     expect(isAttachmentOversize("/workspace/components")).toBe(false);
+    expect(describeAttachmentLimit("/workspace/components")).toBe(
+      `directory(${DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES} entries/${DEFAULT_DIRECTORY_LISTING_MAX_KIB * 1024} bytes)`,
+    );
+  });
+
+  it("accepts a directory listing at both caps", () => {
+    mockStat(0, true);
+    mockDirectory(
+      Array.from({ length: DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES }, (_, index) => ({
+        name: `f${index}`,
+      })),
+    );
+
+    expect(isAttachmentOversize("/workspace/exact-dir")).toBe(false);
+  });
+
+  it("rejects a directory above the entry cap and stops enumerating early", () => {
+    mockStat(0, true);
+    const directory = mockDirectory(
+      Array.from({ length: 1000 }, (_, index) => ({ name: `f${index}` })),
+    );
+
+    expect(isAttachmentOversize("/workspace/huge-dir")).toBe(true);
+    expect(directory.readCalls()).toBe(DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES + 1);
+    expect(directory.closeSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a directory whose listing exceeds the byte cap", () => {
+    mockStat(0, true);
+    mockDirectory(
+      Array.from({ length: 40 }, () => ({ name: "x".repeat(250) })),
+    );
+
+    expect(isAttachmentOversize("/workspace/long-names")).toBe(true);
+  });
+
+  it("honours a configured directory entry cap", () => {
+    mockSettings({ fileAttachmentDirectoryMaxEntries: 5 });
+    mockStat(0, true);
+    const directory = mockDirectory(
+      Array.from({ length: 10 }, (_, index) => ({ name: `f${index}` })),
+    );
+
+    expect(isAttachmentOversize("/workspace/small-dir")).toBe(true);
+    expect(directory.readCalls()).toBe(6);
+  });
+
+  it("honours a configured directory byte cap", () => {
+    mockSettings({ fileAttachmentDirectoryMaxKiB: 1 });
+    mockStat(0, true);
+    mockDirectory([
+      { name: "a".repeat(600) },
+      { name: "b".repeat(600) },
+    ]);
+
+    expect(isAttachmentOversize("/workspace/long-names")).toBe(true);
+  });
+
+  it("labels directory limits with configured caps", () => {
+    mockSettings({
+      fileAttachmentDirectoryMaxEntries: 5,
+      fileAttachmentDirectoryMaxKiB: 2,
+    });
+    mockStat(0, true);
+
+    expect(describeAttachmentLimit("/workspace/components")).toBe(
+      "directory(5 entries/2048 bytes)",
+    );
+  });
+
+  it("ignores directory entries that are neither files nor directories", () => {
+    mockStat(0, true);
+    mockDirectory([
+      ...Array.from({ length: DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES + 5 }, (_, index) => ({
+        name: `link${index}`,
+        other: true,
+      })),
+      { name: "real.ts" },
+    ]);
+
+    expect(isAttachmentOversize("/workspace/with-links")).toBe(false);
   });
 
   it("fails open when the path cannot be stat'ed", () => {

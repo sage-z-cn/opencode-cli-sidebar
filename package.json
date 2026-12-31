@@ -237,6 +237,20 @@
           "maximum": 64,
           "description": "%configuration.opencode-cli-sidebar.fileAttachmentMaxKiB.description%"
         },
+        "opencode-cli-sidebar.fileAttachmentDirectoryMaxEntries": {
+          "type": "number",
+          "default": 256,
+          "minimum": 1,
+          "maximum": 1024,
+          "description": "%configuration.opencode-cli-sidebar.fileAttachmentDirectoryMaxEntries.description%"
+        },
+        "opencode-cli-sidebar.fileAttachmentDirectoryMaxKiB": {
+          "type": "number",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "%configuration.opencode-cli-sidebar.fileAttachmentDirectoryMaxKiB.description%"
+        },
         "opencode-cli-sidebar.shellPath": {
           "type": "string",
           "default": "",

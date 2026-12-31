@@ -189,7 +189,9 @@ Available settings in VS Code settings (`Cmd+,` / `Ctrl+,`):
 | `opencode-cli-sidebar.fontFamily`                | string  | Nerd Font stack\*  | Terminal font family                                                                              |
 | `opencode-cli-sidebar.autoFocusOnSend`           | boolean | `true`           | Auto-focus sidebar after sending file references                                                  |
 | `opencode-cli-sidebar.fileSendMode`              | string  | `"attachment"`   | File send method: `attachment` (falls back to path text) or `path`                            |
-| `opencode-cli-sidebar.fileAttachmentMaxKiB`      | number  | `32`             | Max file size sent as an attachment in KiB (1-64); larger files go as `@path` text. Image files are exempt |
+| `opencode-cli-sidebar.fileAttachmentMaxKiB`      | number  | `32`             | Max file size sent as an attachment in KiB (1-64); larger files go as `@path` text. Image files are exempt; directory listings over the configured caps go as `@path` text |
+| `opencode-cli-sidebar.fileAttachmentDirectoryMaxEntries` | number | `256` | Max direct entries listed when a directory is sent as an attachment (1-1024); larger listings go as `@path` text |
+| `opencode-cli-sidebar.fileAttachmentDirectoryMaxKiB`    | number | `8`   | Max directory listing size sent as an attachment in KiB (1-64); larger listings go as `@path` text |
 | `opencode-cli-sidebar.shellPath`                 | string  | `""`             | Custom shell path (empty = VS Code default)                                                       |
 | `opencode-cli-sidebar.shellArgs`                 | array   | `[]`             | Custom shell arguments                                                                            |
 | `opencode-cli-sidebar.sendKeybindingsToShell`    | boolean | `true`           | Send Ctrl/Cmd shortcuts to terminal                                                               |

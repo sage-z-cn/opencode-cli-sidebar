@@ -63,6 +63,13 @@ export const EXTENSION_SETTINGS_CATALOG: Readonly<
     values: ["attachment", "path"],
   },
   fileAttachmentMaxKiB: { type: "number", default: 32, min: 1, max: 64 },
+  fileAttachmentDirectoryMaxEntries: {
+    type: "number",
+    default: 256,
+    min: 1,
+    max: 1024,
+  },
+  fileAttachmentDirectoryMaxKiB: { type: "number", default: 8, min: 1, max: 64 },
   autoShareContext: { type: "boolean", default: true },
   clearEditorContextOnClose: { type: "boolean", default: false },
   "startup.coordinate": { type: "boolean", default: true },

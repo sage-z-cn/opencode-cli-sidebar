@@ -8,6 +8,7 @@ import type { OpenCodeUpdateService } from "../../services/OpenCodeUpdateService
 import type { OutputChannelService } from "../../services/OutputChannelService";
 import type { OpenCodeFileReference } from "../../services/aiTools/OpenCodeToolOperator";
 import {
+  DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES,
   DEFAULT_MAX_INLINE_ATTACHMENT_KIB,
   MAX_ATTACHMENT_BYTES,
 } from "../../services/ideContext/mentionLimits";
@@ -30,6 +31,7 @@ vi.mock("fs", () => ({
   openSync: vi.fn(),
   readSync: vi.fn(),
   closeSync: vi.fn(),
+  opendirSync: vi.fn(),
 }));
 
 const PNG_HEADER = Buffer.from([
@@ -47,6 +49,23 @@ function mockFileHeader(bytes: Buffer): void {
     return length;
   }) as never);
   vi.mocked(fs.closeSync).mockReturnValue(undefined);
+}
+
+function mockDirectoryEntries(names: string[]): void {
+  let index = 0;
+  vi.mocked(fs.opendirSync).mockReturnValue({
+    readSync: () => {
+      const name = names[index++];
+      return name === undefined
+        ? null
+        : {
+            name,
+            isDirectory: () => false,
+            isFile: () => true,
+          };
+    },
+    closeSync: vi.fn(),
+  } as never);
 }
 
 type CommandCallback = (...args: unknown[]) => unknown;
@@ -91,6 +110,8 @@ function mockSettings(
     autoFocusOnSend?: boolean;
     fileSendMode?: string;
     fileAttachmentMaxKiB?: number;
+    fileAttachmentDirectoryMaxEntries?: number;
+    fileAttachmentDirectoryMaxKiB?: number;
   } = {},
 ): void {
   const configuration = {
@@ -169,6 +190,7 @@ describe("registerTerminalCommands", () => {
       throw new Error("ENOENT");
     });
     mockFileHeader(Buffer.from("plain text\n"));
+    mockDirectoryEntries(["file.ts"]);
   });
 
   afterEach(() => {
@@ -791,6 +813,63 @@ describe("registerTerminalCommands", () => {
       { filePath: "/workspace/a.ts", lineStart: 0, lineEnd: 0 },
     ]);
     expect(deps.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("honours fileAttachmentDirectoryMaxEntries when deciding directory fallback", () => {
+    mockSettings({
+      autoFocusOnSend: true,
+      fileAttachmentDirectoryMaxEntries: 2,
+    });
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatUriReference).mockImplementation(
+      (uri) => `@${uri.fsPath}`,
+    );
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: 0,
+      isDirectory: () => true,
+    } as never);
+    mockDirectoryEntries(["a.ts", "b.ts", "c.ts"]);
+    const commands = registerAndGetCommands(deps);
+    const sendToOpencode = getCommand(
+      commands,
+      "opencode-cli-sidebar.sendToOpencode",
+    );
+
+    sendToOpencode("ignored", [vscode.Uri.file("/workspace/components")]);
+    vi.advanceTimersByTime(100);
+
+    expect(sendFileMentions).not.toHaveBeenCalled();
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@/workspace/components ");
+  });
+
+  it("falls back to terminal text for directories with a huge listing", () => {
+    const sendFileMentions = vi.fn(() => true);
+    const deps = createDependencies({ sendFileMentions });
+    vi.mocked(deps.provider!.formatUriReference).mockImplementation(
+      (uri) => `@${uri.fsPath}`,
+    );
+    vi.mocked(fs.statSync).mockReturnValue({
+      size: 0,
+      isDirectory: () => true,
+    } as never);
+    mockDirectoryEntries(
+      Array.from(
+        { length: DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES + 1 },
+        (_, index) => `entry-${index}.ts`,
+      ),
+    );
+    const commands = registerAndGetCommands(deps);
+    const sendToOpencode = getCommand(
+      commands,
+      "opencode-cli-sidebar.sendToOpencode",
+    );
+
+    sendToOpencode("ignored", [vscode.Uri.file("/workspace/huge-dir")]);
+    vi.advanceTimersByTime(100);
+
+    expect(sendFileMentions).not.toHaveBeenCalled();
+    expect(deps.sendPrompt).toHaveBeenCalledWith("@/workspace/huge-dir ");
   });
 
   it("falls back to terminal text only for files above the attachment limit", () => {

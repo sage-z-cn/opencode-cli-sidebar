@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 
 /**
@@ -21,25 +22,71 @@ export const MIN_INLINE_ATTACHMENT_KIB = 1;
 export const MAX_INLINE_ATTACHMENT_KIB = 64;
 
 /**
+ * Bounds for the directory listing caps that OpenCode inlines as one text
+ * attachment. 8 KiB is roughly 2-3k tokens and 256 entries covers ordinary
+ * project folders; larger listings fall back to typed `@path` text so the
+ * model can page through the folder with tools. The check stops enumerating
+ * as soon as either cap is crossed, so huge directories are never scanned in
+ * full.
+ */
+export const DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES = 256;
+export const MIN_DIRECTORY_LISTING_MAX_ENTRIES = 1;
+export const MAX_DIRECTORY_LISTING_MAX_ENTRIES = 1024;
+export const DEFAULT_DIRECTORY_LISTING_MAX_KIB = 8;
+export const MIN_DIRECTORY_LISTING_MAX_KIB = 1;
+export const MAX_DIRECTORY_LISTING_MAX_KIB = 64;
+
+function readNumericSetting(
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const configured = vscode.workspace
+    .getConfiguration("opencode-cli-sidebar")
+    .get<number>(key, fallback);
+  const value =
+    typeof configured === "number" && Number.isFinite(configured)
+      ? Math.round(configured)
+      : fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
  * Resolves `fileAttachmentMaxKiB` to bytes, clamping values hand-edited in
  * settings.json into the supported 1-64 KiB range.
  */
 export function getMaxInlineAttachmentBytes(): number {
-  const configured = vscode.workspace
-    .getConfiguration("opencode-cli-sidebar")
-    .get<number>(
+  return (
+    readNumericSetting(
       "fileAttachmentMaxKiB",
       DEFAULT_MAX_INLINE_ATTACHMENT_KIB,
-    );
-  const kib =
-    typeof configured === "number" && Number.isFinite(configured)
-      ? Math.round(configured)
-      : DEFAULT_MAX_INLINE_ATTACHMENT_KIB;
-  const clamped = Math.min(
-    MAX_INLINE_ATTACHMENT_KIB,
-    Math.max(MIN_INLINE_ATTACHMENT_KIB, kib),
+      MIN_INLINE_ATTACHMENT_KIB,
+      MAX_INLINE_ATTACHMENT_KIB,
+    ) * 1024
   );
-  return clamped * 1024;
+}
+
+/** Resolves `fileAttachmentDirectoryMaxEntries` into its supported range. */
+export function getDirectoryListingMaxEntries(): number {
+  return readNumericSetting(
+    "fileAttachmentDirectoryMaxEntries",
+    DEFAULT_DIRECTORY_LISTING_MAX_ENTRIES,
+    MIN_DIRECTORY_LISTING_MAX_ENTRIES,
+    MAX_DIRECTORY_LISTING_MAX_ENTRIES,
+  );
+}
+
+/** Resolves `fileAttachmentDirectoryMaxKiB` to bytes. */
+export function getDirectoryListingMaxBytes(): number {
+  return (
+    readNumericSetting(
+      "fileAttachmentDirectoryMaxKiB",
+      DEFAULT_DIRECTORY_LISTING_MAX_KIB,
+      MIN_DIRECTORY_LISTING_MAX_KIB,
+      MAX_DIRECTORY_LISTING_MAX_KIB,
+    ) * 1024
+  );
 }
 
 const IMAGE_SNIFF_BYTES = 64;
@@ -118,6 +165,61 @@ function isImageFile(fsPath: string): boolean {
 }
 
 /**
+ * True when the directory's inline listing would exceed the entry or byte
+ * cap. Enumerates lazily and stops at the first cap, ignoring entries OpenCode
+ * omits (anything that is neither a file nor a directory).
+ */
+function isDirectoryListingOversize(fsPath: string): boolean {
+  let dir: fs.Dir | undefined;
+  try {
+    const maxEntries = getDirectoryListingMaxEntries();
+    const maxBytes = getDirectoryListingMaxBytes();
+    dir = fs.opendirSync(fsPath);
+    let count = 0;
+    let bytes = 0;
+    while (true) {
+      const entry = dir.readSync();
+      if (entry === null) return false;
+      const isDirectory = entry.isDirectory();
+      if (!isDirectory && !entry.isFile()) continue;
+      count += 1;
+      if (count > maxEntries) return true;
+      if (count > 1) bytes += 1; // newline between listing entries
+      bytes +=
+        Buffer.byteLength(entry.name, "utf8") +
+        (isDirectory ? path.sep.length : 0);
+      if (bytes > maxBytes) return true;
+    }
+  } catch {
+    return false;
+  } finally {
+    try {
+      dir?.closeSync();
+    } catch {
+      // Closing the directory probe is best-effort.
+    }
+  }
+}
+
+/**
+ * Human-readable limit label for diagnostics: byte limits for files and the
+ * entry/byte caps for directories.
+ */
+export function describeAttachmentLimit(
+  fsPath: string,
+  maxInlineBytes: number = getMaxInlineAttachmentBytes(),
+): string {
+  try {
+    if (fs.statSync(fsPath).isDirectory()) {
+      return `directory(${getDirectoryListingMaxEntries()} entries/${getDirectoryListingMaxBytes()} bytes)`;
+    }
+  } catch {
+    // Fall through to file limits.
+  }
+  return String(getAttachmentLimitBytes(fsPath, maxInlineBytes));
+}
+
+/**
  * Byte ceiling that applies to an attachment of `fsPath`: image files are
  * exempt from the configured inline text cutoff and only bounded by OpenCode's
  * 20 MiB server ceiling, leaving normalization and provider media limits to
@@ -147,12 +249,12 @@ export function isAttachmentOverServerLimit(fsPath: string): boolean {
 
 /**
  * True when `fsPath` resolves to a non-directory entry above the attachment
- * limit that applies to it (see {@link getAttachmentLimitBytes}).
+ * limit that applies to it (see {@link getAttachmentLimitBytes}), or to a
+ * directory whose listing exceeds the entry/byte caps above.
  *
- * Directories report their listing instead of their bytes and are always
- * allowed. Paths that cannot be stat'ed are treated as allowed so remote or
- * transient files keep the previous mention behaviour; the server remains the
- * final authority in that case.
+ * Paths that cannot be stat'ed or enumerated are treated as allowed so remote
+ * or transient entries keep the previous mention behaviour; the server
+ * remains the final authority in that case.
  */
 export function isAttachmentOversize(
   fsPath: string,
@@ -160,7 +262,7 @@ export function isAttachmentOversize(
 ): boolean {
   try {
     const stat = fs.statSync(fsPath);
-    if (stat.isDirectory()) return false;
+    if (stat.isDirectory()) return isDirectoryListingOversize(fsPath);
     return stat.size > getAttachmentLimitBytes(fsPath, maxBytes);
   } catch {
     return false;

@@ -6,6 +6,7 @@ import {
   type ReferencePathStyle,
 } from "../../providers/relativeReference";
 import {
+  describeAttachmentLimit,
   getAttachmentLimitBytes,
   isAttachmentOversize,
   isAttachmentOverServerLimit,
@@ -201,7 +202,7 @@ function selectedLineBytes(
 
 /** Distinct attachment limits that caused `uris` to fall back, for diagnostics. */
 function oversizeLimits(uris: vscode.Uri[]): string {
-  return [...new Set(uris.map((uri) => getAttachmentLimitBytes(uri.fsPath)))]
+  return [...new Set(uris.map((uri) => describeAttachmentLimit(uri.fsPath)))]
     .join(",");
 }
 
@@ -210,8 +211,9 @@ function oversizeLimits(uris: vscode.Uri[]): string {
  *
  * OpenCode inlines a text attachment in full into the prompt, so files above
  * the configured `fileAttachmentMaxKiB` cutoff must stay on the typed `@path`
- * text path and be read on demand. Directories (listing only) and non-local
- * URIs are never classified as oversize.
+ * text path and be read on demand. Directories whose listing exceeds its
+ * entry/byte caps fall back the same way; non-local URIs are never classified
+ * as oversize.
  */
 function partitionByAttachmentLimit(uris: vscode.Uri[]): {
   mentionable: vscode.Uri[];

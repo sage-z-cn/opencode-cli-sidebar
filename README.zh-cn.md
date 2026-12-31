@@ -185,7 +185,9 @@
 | `opencode-cli-sidebar.fontFamily`       | string  | Nerd Font 字体栈* | 终端字体族                                |
 | `opencode-cli-sidebar.autoFocusOnSend`  | boolean | `true`            | 发送文件引用后自动聚焦侧边栏              |
 | `opencode-cli-sidebar.fileSendMode`     | string  | `"attachment"`    | 文件发送方式：`attachment` 以附件发送，失败或超限时回退路径文本；`path` 始终发送路径文本 |
-| `opencode-cli-sidebar.fileAttachmentMaxKiB` | number | `32`          | 附件大小上限（KiB，1-64）；超过的文件改为发送 `@path` 路径文本；图片文件不受此限 |
+| `opencode-cli-sidebar.fileAttachmentMaxKiB` | number | `32`          | 附件大小上限（KiB，1-64）；超过的文件改为发送 `@path` 路径文本；图片文件不受此限；目录清单超过所设上限时同样改为 `@path` 路径文本 |
+| `opencode-cli-sidebar.fileAttachmentDirectoryMaxEntries` | number | `256` | 以附件发送目录时允许的最大直属条目数（1-1024）；超过的目录改为发送 `@path` 路径文本 |
+| `opencode-cli-sidebar.fileAttachmentDirectoryMaxKiB` | number | `8` | 以附件发送的目录清单大小上限（KiB，1-64）；超过的目录清单改为发送 `@path` 路径文本 |
 | `opencode-cli-sidebar.shellPath`        | string  | `""`              | 自定义 Shell 路径（空 = VS Code 默认）    |
 | `opencode-cli-sidebar.shellArgs`        | array   | `[]`              | 自定义 Shell 参数                         |
 | `opencode-cli-sidebar.sendKeybindingsToShell` | boolean | `true`       | 将 Ctrl/Cmd 快捷键发送到终端              |
