@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { OpenCodeToolOperator } from "./OpenCodeToolOperator";
+import { describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
+import {
+  getFileReferenceTextFormat,
+  OpenCodeToolOperator,
+  resolveFileReferenceTextFormat,
+} from "./OpenCodeToolOperator";
 
 describe("OpenCodeToolOperator", () => {
   const operator = new OpenCodeToolOperator();
@@ -89,7 +94,7 @@ describe("OpenCodeToolOperator", () => {
     expect(operator.buildPortArg(1, { cliMajorVersion: 2 })).toBeUndefined();
   });
 
-  it("formats file references with optional line ranges", () => {
+  it("formats file references with the default legacy mention style", () => {
     expect(operator.formatFileReference({ path: "src/file.ts" })).toBe(
       "@src/file.ts",
     );
@@ -115,15 +120,105 @@ describe("OpenCodeToolOperator", () => {
     ).toBe("@src/file.ts#8-12");
   });
 
-  it("formats dropped files with and without @ syntax", () => {
+  it("formats file references with the inline-code style", () => {
+    expect(operator.formatFileReference({ path: "src/file.ts" }, "code")).toBe(
+      "`src/file.ts`",
+    );
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8, selectionEnd: 8 },
+        "code",
+      ),
+    ).toBe("`src/file.ts` (line 8)");
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8 },
+        "code",
+      ),
+    ).toBe("`src/file.ts` (line 8)");
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8, selectionEnd: 12 },
+        "code",
+      ),
+    ).toBe("`src/file.ts` (lines 8-12)");
+  });
+
+  it("formats file references with the compact style", () => {
+    expect(operator.formatFileReference({ path: "src/file.ts" }, "compact")).toBe(
+      "[src/file.ts]",
+    );
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8 },
+        "compact",
+      ),
+    ).toBe("[src/file.ts:8]");
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8, selectionEnd: 12 },
+        "compact",
+      ),
+    ).toBe("[src/file.ts:8-12]");
+  });
+
+  it("formats file references with the xml style and escapes attributes", () => {
+    expect(operator.formatFileReference({ path: "src/file.ts" }, "xml")).toBe(
+      '<file_ref path="src/file.ts" loaded="false" />',
+    );
+    expect(
+      operator.formatFileReference(
+        { path: "src/file.ts", selectionStart: 8, selectionEnd: 12 },
+        "xml",
+      ),
+    ).toBe('<file_ref path="src/file.ts" lines="8-12" loaded="false" />');
+    expect(
+      operator.formatFileReference({ path: 'src/a&b"c<d>.ts' }, "xml"),
+    ).toBe('<file_ref path="src/a&amp;b&quot;c&lt;d&gt;.ts" loaded="false" />');
+  });
+
+  it("widens inline-code fences when the path contains backticks", () => {
+    expect(
+      operator.formatFileReference({ path: "src/a`b.ts" }, "code"),
+    ).toBe("``src/a`b.ts``");
+    expect(operator.formatFileReference({ path: "src/`edge`.ts" }, "code")).toBe(
+      "``src/`edge`.ts``",
+    );
+  });
+
+  it("formats dropped files with and without reference syntax", () => {
     const files = ["src/a.ts", "src/b.ts"];
 
-    expect(operator.formatDroppedFiles(files, { useAtSyntax: true })).toBe(
-      "@src/a.ts @src/b.ts",
-    );
+    expect(
+      operator.formatDroppedFiles(files, {
+        useAtSyntax: true,
+        format: "mention",
+      }),
+    ).toBe("@src/a.ts @src/b.ts");
+    expect(
+      operator.formatDroppedFiles(files, { useAtSyntax: true, format: "code" }),
+    ).toBe("`src/a.ts` `src/b.ts`");
     expect(operator.formatDroppedFiles(files, { useAtSyntax: false })).toBe(
       "src/a.ts src/b.ts",
     );
+  });
+
+  it("resolves reference formats from settings with a safe fallback", () => {
+    expect(resolveFileReferenceTextFormat("xml")).toBe("xml");
+    expect(resolveFileReferenceTextFormat("unknown")).toBe("mention");
+    expect(resolveFileReferenceTextFormat(42)).toBe("mention");
+
+    vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+      get: vi.fn((key: string, defaultValue?: unknown) =>
+        key === "fileReferenceTextFormat" ? "compact" : defaultValue,
+      ),
+    } as never);
+    expect(getFileReferenceTextFormat()).toBe("compact");
+
+    vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+      get: vi.fn((_key: string, defaultValue?: unknown) => defaultValue),
+    } as never);
+    expect(getFileReferenceTextFormat()).toBe("mention");
   });
 
   it("passes pasted image paths through unchanged", () => {

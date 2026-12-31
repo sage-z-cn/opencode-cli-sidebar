@@ -62,6 +62,11 @@ export const EXTENSION_SETTINGS_CATALOG: Readonly<
     default: "attachment",
     values: ["attachment", "path"],
   },
+  fileReferenceTextFormat: {
+    type: "enum",
+    default: "mention",
+    values: ["mention", "code", "compact", "xml"],
+  },
   fileAttachmentMaxKiB: { type: "number", default: 32, min: 1, max: 64 },
   fileAttachmentDirectoryMaxEntries: {
     type: "number",

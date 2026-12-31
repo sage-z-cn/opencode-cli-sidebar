@@ -1,10 +1,65 @@
+import * as vscode from "vscode";
 import { buildOpenCodeHttpPortArg } from "../OpenCodeCliCompat";
 
-/** File reference payload rendered as an OpenCode `@file` mention. */
+/** File reference payload rendered into prompt text. */
 export interface OpenCodeFileReference {
   path: string;
   selectionStart?: number;
   selectionEnd?: number;
+}
+
+/** Text styles for file references written into the OpenCode prompt. */
+export const FILE_REFERENCE_TEXT_FORMATS = [
+  "mention",
+  "code",
+  "compact",
+  "xml",
+] as const;
+
+export type FileReferenceTextFormat =
+  (typeof FILE_REFERENCE_TEXT_FORMATS)[number];
+
+export const DEFAULT_FILE_REFERENCE_TEXT_FORMAT: FileReferenceTextFormat =
+  "mention";
+
+/** Unknown or malformed setting values fall back to the default preset. */
+export function resolveFileReferenceTextFormat(
+  value: unknown,
+): FileReferenceTextFormat {
+  return typeof value === "string" &&
+    (FILE_REFERENCE_TEXT_FORMATS as readonly string[]).includes(value)
+    ? (value as FileReferenceTextFormat)
+    : DEFAULT_FILE_REFERENCE_TEXT_FORMAT;
+}
+
+/** Reads `opencode-cli-sidebar.fileReferenceTextFormat`. */
+export function getFileReferenceTextFormat(): FileReferenceTextFormat {
+  const configured = vscode.workspace
+    .getConfiguration("opencode-cli-sidebar")
+    .get<string>(
+      "fileReferenceTextFormat",
+      DEFAULT_FILE_REFERENCE_TEXT_FORMAT,
+    );
+  return resolveFileReferenceTextFormat(configured);
+}
+
+function escapeXmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Wraps text in a Markdown code span, widening the fence if it contains backticks. */
+function markdownCodeSpan(text: string): string {
+  const longestRun = (text.match(/`+/g) ?? []).reduce(
+    (longest, run) => Math.max(longest, run.length),
+    0,
+  );
+  const fence = "`".repeat(longestRun + 1);
+  const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
 }
 
 /**
@@ -20,7 +75,7 @@ export interface OpenCodeLaunchCommand {
 
 /**
  * OpenCode-specific behavior for the sidebar terminal session: launch
- * command assembly, HTTP API port argument, and `@file` reference /
+ * command assembly, HTTP API port argument, and file-reference /
  * dropped-file / pasted-image formatting.
  *
  * Stateless; process lifecycle is owned by `SessionRuntime` +
@@ -68,34 +123,64 @@ export class OpenCodeToolOperator {
   }
 
   /**
-   * Formats references as `@path`, `@path#42` (single line), or
-   * `@path#37-42` (line range). OpenCode uses bare line numbers without
-   * the `L` prefix. Directory paths are passed through unchanged, so a
-   * caller-supplied trailing `/` (e.g. `@src/`) is preserved.
+   * Formats a file reference using the chosen text preset:
+   *
+   * - `mention`: `@path` / `@path#20-45` (default, OpenCode TUI syntax)
+   * - `code`: `` `path` `` / `` `path` (lines 20-45) ``
+   * - `compact`: `[path]` / `[path:20-45]`
+   * - `xml`: `<file_ref path="path" lines="20-45" loaded="false" />`
+   *
+   * Directory paths are passed through unchanged, so a caller-supplied
+   * trailing `/` (e.g. `` `src/` ``) is preserved.
    */
-  public formatFileReference(reference: OpenCodeFileReference): string {
-    let formatted = `@${reference.path}`;
-    if (reference.selectionStart !== undefined) {
-      if (
-        reference.selectionEnd === undefined ||
-        reference.selectionStart === reference.selectionEnd
-      ) {
-        formatted += `#${reference.selectionStart}`;
-      } else {
-        formatted += `#${reference.selectionStart}-${reference.selectionEnd}`;
+  public formatFileReference(
+    reference: OpenCodeFileReference,
+    format: FileReferenceTextFormat = DEFAULT_FILE_REFERENCE_TEXT_FORMAT,
+  ): string {
+    const start = reference.selectionStart;
+    const end = reference.selectionEnd;
+    const hasRange = start !== undefined && end !== undefined && end !== start;
+    const range = start === undefined ? undefined : hasRange ? `${start}-${end}` : `${start}`;
+    const prose =
+      start === undefined
+        ? undefined
+        : hasRange
+          ? `lines ${start}-${end}`
+          : `line ${start}`;
+
+    switch (format) {
+      case "mention": {
+        return range === undefined
+          ? `@${reference.path}`
+          : `@${reference.path}#${range}`;
+      }
+      case "compact": {
+        return `[${range === undefined ? reference.path : `${reference.path}:${range}`}]`;
+      }
+      case "xml": {
+        const attributes = [`path="${escapeXmlAttribute(reference.path)}"`];
+        if (range !== undefined) {
+          attributes.push(`lines="${range}"`);
+        }
+        attributes.push(`loaded="false"`);
+        return `<file_ref ${attributes.join(" ")} />`;
+      }
+      case "code":
+      default: {
+        const quoted = markdownCodeSpan(reference.path);
+        return prose === undefined ? quoted : `${quoted} (${prose})`;
       }
     }
-
-    return formatted;
   }
 
   public formatDroppedFiles(
     paths: string[],
-    options: { useAtSyntax: boolean },
+    options: { useAtSyntax: boolean; format?: FileReferenceTextFormat },
   ): string {
     if (options.useAtSyntax) {
+      const format = options.format ?? DEFAULT_FILE_REFERENCE_TEXT_FORMAT;
       return paths
-        .map((file) => this.formatFileReference({ path: file }))
+        .map((file) => this.formatFileReference({ path: file }, format))
         .join(" ");
     }
 

@@ -185,6 +185,7 @@
 | `opencode-cli-sidebar.fontFamily`       | string  | Nerd Font 字体栈* | 终端字体族                                |
 | `opencode-cli-sidebar.autoFocusOnSend`  | boolean | `true`            | 发送文件引用后自动聚焦侧边栏              |
 | `opencode-cli-sidebar.fileSendMode`     | string  | `"attachment"`    | 文件发送方式：`attachment` 以附件发送，失败或超限时回退路径文本；`path` 始终发送路径文本 |
+| `opencode-cli-sidebar.fileReferenceTextFormat` | string | `"mention"` | 文本引用格式：`mention`（默认）、`code`（行内代码）、`compact` 或 `xml` |
 | `opencode-cli-sidebar.fileAttachmentMaxKiB` | number | `32`          | 附件大小上限（KiB，1-64）；超过的文件改为发送 `@path` 路径文本；图片文件不受此限；目录清单超过所设上限时同样改为 `@path` 路径文本 |
 | `opencode-cli-sidebar.fileAttachmentDirectoryMaxEntries` | number | `256` | 以附件发送目录时允许的最大直属条目数（1-1024）；超过的目录改为发送 `@path` 路径文本 |
 | `opencode-cli-sidebar.fileAttachmentDirectoryMaxKiB` | number | `8` | 以附件发送的目录清单大小上限（KiB，1-64）；超过的目录清单改为发送 `@path` 路径文本 |

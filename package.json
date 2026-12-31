@@ -230,6 +230,23 @@
           "default": "attachment",
           "description": "%configuration.opencode-cli-sidebar.fileSendMode.description%"
         },
+        "opencode-cli-sidebar.fileReferenceTextFormat": {
+          "type": "string",
+          "enum": [
+            "mention",
+            "code",
+            "compact",
+            "xml"
+          ],
+          "enumDescriptions": [
+            "%configuration.opencode-cli-sidebar.fileReferenceTextFormat.mention.description%",
+            "%configuration.opencode-cli-sidebar.fileReferenceTextFormat.code.description%",
+            "%configuration.opencode-cli-sidebar.fileReferenceTextFormat.compact.description%",
+            "%configuration.opencode-cli-sidebar.fileReferenceTextFormat.xml.description%"
+          ],
+          "default": "mention",
+          "description": "%configuration.opencode-cli-sidebar.fileReferenceTextFormat.description%"
+        },
         "opencode-cli-sidebar.fileAttachmentMaxKiB": {
           "type": "number",
           "default": 32,

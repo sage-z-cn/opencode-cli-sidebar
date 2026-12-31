@@ -18,6 +18,7 @@ import {
 import {
   OpenCodeFileReference,
   OpenCodeToolOperator,
+  type FileReferenceTextFormat,
 } from "../services/aiTools/OpenCodeToolOperator";
 import { TerminalManager } from "../terminals/TerminalManager";
 import {
@@ -868,13 +869,16 @@ export class SessionRuntime {
 
   public formatDroppedFiles(
     paths: string[],
-    options: { useAtSyntax: boolean },
+    options: { useAtSyntax: boolean; format?: FileReferenceTextFormat },
   ): string {
     return this.opencodeOperator.formatDroppedFiles(paths, options);
   }
 
-  public formatFileReference(reference: OpenCodeFileReference): string {
-    return this.opencodeOperator.formatFileReference(reference);
+  public formatFileReference(
+    reference: OpenCodeFileReference,
+    format?: FileReferenceTextFormat,
+  ): string {
+    return this.opencodeOperator.formatFileReference(reference, format);
   }
 
   public formatPastedImage(tempPath: string): string | undefined {

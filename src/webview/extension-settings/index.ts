@@ -190,6 +190,25 @@ const GROUPS: GroupDef[] = [
         ],
       },
       {
+        key: "fileReferenceTextFormat",
+        kind: "enum",
+        label: "File reference text format",
+        desc: "How text file references are written. Applies to path text mode and text fallbacks.",
+        options: [
+          { value: "mention", label: "@ mention — @src/app.ts#20-45" },
+          {
+            value: "code",
+            label: "Inline code — `src/app.ts` (lines 20-45)",
+          },
+          { value: "compact", label: "Compact — [src/app.ts:20-45]" },
+          {
+            value: "xml",
+            label:
+              'XML tag — <file_ref path="src/app.ts" lines="20-45" loaded="false" />',
+          },
+        ],
+      },
+      {
         key: "fileAttachmentMaxKiB",
         kind: "number",
         label: "Max attachment size (KiB)",
@@ -724,6 +743,9 @@ function applyRowValue(def: SettingDef): void {
     if (Array.from(control.options).some((opt) => opt.value === next)) {
       control.value = next;
     }
+    // Keep the full selected example available as a tooltip when the
+    // dropdown width clips long options such as the XML preset.
+    control.title = control.options[control.selectedIndex]?.textContent ?? "";
   } else if (control instanceof HTMLTextAreaElement) {
     control.value = asStringArray(value).join("\n");
   }
@@ -731,9 +753,17 @@ function applyRowValue(def: SettingDef): void {
   refreshRowMeta(def);
 }
 
+/** Attachment-specific limits are irrelevant when references are always path text. */
+const ATTACHMENT_ONLY_SETTINGS = [
+  "fileAttachmentMaxKiB",
+  "fileAttachmentDirectoryMaxEntries",
+  "fileAttachmentDirectoryMaxKiB",
+] as const;
+
 function applyAllValues(): void {
   ALL_SETTINGS.forEach(applyRowValue);
   syncClientRows();
+  syncAttachmentRows();
 }
 
 /** Shows only the command row that belongs to the selected client. */
@@ -744,6 +774,17 @@ function syncClientRows(client?: string): void {
   const native = selected === "rust";
   rowFor("opencode.commandPath")?.classList.toggle("hidden", native);
   rowFor("opencode.nativeCommandPath")?.classList.toggle("hidden", !native);
+}
+
+/** Hides attachment size/listing limits when fileSendMode is path text. */
+function syncAttachmentRows(mode?: string): void {
+  const selected =
+    mode ??
+    asString(effectiveValue(SETTINGS_BY_KEY.get("fileSendMode")!));
+  const hide = selected === "path";
+  for (const key of ATTACHMENT_ONLY_SETTINGS) {
+    rowFor(key)?.classList.toggle("hidden", hide);
+  }
 }
 
 function renderScope(): void {
@@ -902,6 +943,9 @@ function onControlChange(target: HTMLElement): void {
     const value = (target as HTMLSelectElement).value;
     if (def.key === "opencode.client") {
       syncClientRows(value);
+    }
+    if (def.key === "fileSendMode") {
+      syncAttachmentRows(value);
     }
     commit(def, value);
     return;

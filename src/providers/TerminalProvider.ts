@@ -38,6 +38,7 @@ import {
 import {
   OpenCodeFileReference,
   OpenCodeToolOperator,
+  getFileReferenceTextFormat,
 } from "../services/aiTools/OpenCodeToolOperator";
 import type { IdeContextServer } from "../services/ideContext/IdeContextServer";
 import { MessageRouter, MessageRouterProviderBridge } from "./MessageRouter";
@@ -193,7 +194,10 @@ export class TerminalProvider
       getActiveTerminalId: () => this.activeTerminalId,
       postWebviewMessage: (message) => this.postWebviewMessage(message),
       formatDroppedFiles: (paths, useAtSyntax) =>
-        this.sessionRuntime.formatDroppedFiles(paths, { useAtSyntax }),
+        this.sessionRuntime.formatDroppedFiles(paths, {
+          useAtSyntax,
+          format: getFileReferenceTextFormat(),
+        }),
       formatPastedImage: (tempPath) =>
         this.sessionRuntime.formatPastedImage(tempPath),
       saveKeybind: (id, chords) => this.saveKeybind(id, chords),
@@ -478,7 +482,10 @@ export class TerminalProvider
   }
 
   public formatFileReference(reference: OpenCodeFileReference): string {
-    return this.sessionRuntime.formatFileReference(reference);
+    return this.sessionRuntime.formatFileReference(
+      reference,
+      getFileReferenceTextFormat(),
+    );
   }
 
   /**
